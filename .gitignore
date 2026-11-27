@@ -13,3 +13,6 @@ data/
 
 # macOS
 .DS_Store
+
+# AI-DLC conversation log (kept local, not published)
+aidlc-docs/audit.md
