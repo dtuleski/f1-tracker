@@ -3,6 +3,7 @@ name = "f1-tracker"
 version = "0.1.0"
 description = "F1-style lap timer for 1:41 RC F1 cars, running on a MacBook with an overhead camera"
 requires-python = ">=3.11"
+license = "MIT"
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "tests/race_engine", "tests/app", "tests/camera"]

@@ -256,3 +256,9 @@ app, camera), each with its own design, code and tests. Everything is in [`aidlc
 - A history screen and personal bests across races.
 - Sounds.
 - Windows and Linux (only macOS on Apple Silicon is tested).
+
+---
+
+## License
+
+[MIT](LICENSE) © 2026 Diego Tuleski
