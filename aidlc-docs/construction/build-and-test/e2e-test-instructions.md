@@ -1,0 +1,34 @@
+# End-to-End Test Instructions (manual)
+
+These checks need a person and a browser, and Part B needs the camera. Tick each item.
+
+## Part A: Race Day in Simulation (no camera)
+
+Start with `./run.sh`, press **Full screen**.
+
+- [ ] **Garage**: add #4 NOR (McLaren, tag 0) and #81 PIA (McLaren, tag 1). Picking "McLaren" in Team fills the papaya color. Adding a car with number 4 again shows "Number 4 is already used by NOR".
+- [ ] **Qualifying**: 1 minute. On the timing screen press `Space`; the countdown runs. Press `2`, wait, press `2` again: PIA gets a lap time. Same for NOR. After 0:00, press `1` and `2` once more: the results screen shows pole.
+- [ ] **Race setup**: the grid starts in the qualifying order; ▲ ▼ change it. Set 3 laps.
+- [ ] **Start lights**: `Space` lights five reds one per second, then all go out. Press `Esc` during the lights once to abort, then `Space` again.
+- [ ] **Jump start**: during the lights press `2`. PIA shows "JUMP +5s".
+- [ ] **Laps**: press `1` and `2` to cross. Lap times show to thousandths; the fastest lap is purple, a personal best green.
+- [ ] **Final Lap and flag**: FINAL LAP appears when the leader starts lap 3; the chequered flag when the leader finishes; the other car finishes at its next crossing.
+- [ ] **Results**: the winner and the penalty are applied (PIA's +5 s). The file name is shown and appears on Home under Saved results.
+- [ ] **Corrections**: in a new race, `Shift+1` adds a lap (marked M), `Alt+1` removes it. DNF asks for confirmation and moves the car to the bottom.
+- [ ] **Readability**: from 3 m away, positions, codes, laps and gaps are readable.
+- [ ] **Refresh**: reload the browser mid-race: the timing screen comes back with the same standings.
+- [ ] **Crash recovery**: mid-race, stop the app with `Ctrl+C` and start it again. Home shows "Recover"; pressing it saves a results file.
+- [ ] **Auto mode**: on Home choose Auto, run a race: cars lap every 10 to 15 s on their own.
+
+## Part B: First Camera Test at the Track (when the Arducam arrives)
+
+- [ ] **Tags**: print the tag sheet at 100%; the black square measures 15 mm. Mount a card flat on top of each car.
+- [ ] **Camera check**: `PYTHONPATH=src .venv/bin/python -m camera.check 1 15` (try 0, 1, 2 to find the Arducam). Write down resolution, fps and detection ms.
+- [ ] **Mount**: camera overhead about 40 cm above a 60 cm wide track (30 cm for a 40 cm track), looking straight down at the line.
+- [ ] **Camera setup**: open the camera, click both ends of the line on the image, flip the direction so the arrow points the way cars drive, save.
+- [ ] **Seen check**: hold each car under the camera: it shows "seen".
+- [ ] **Slow pass**: push a car slowly across the line: "last pass" shows many frames; one lap is counted.
+- [ ] **Race speed pass**: drive across at full speed 10 times. Write down how many were counted and the "last pass" frame counts. If any are missed: add light, lower the camera, or print 18-20 mm tags.
+- [ ] **Side by side**: drive two cars across together: both counted.
+- [ ] **Race**: on Home press **Use camera**, run a 5-lap race. Compare lap counts with what you saw.
+- [ ] **Unplug**: unplug the camera mid-race: the timing screen shows the camera warning; plug it back in: it reconnects.

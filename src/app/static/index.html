@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F1 Tracker</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <div id="toast" class="toast hidden" role="alert" data-testid="app-error-message"></div>
+  <div id="connection" class="connection hidden" data-testid="app-connection-warning">Reconnecting to the timing server…</div>
+
+  <!-- Home -->
+  <section id="screen-home" class="screen" data-testid="home-screen">
+    <header class="topbar">
+      <h1 class="logo">F1 <span>TRACKER</span></h1>
+      <button id="btn-fullscreen" class="ghost" data-testid="home-fullscreen-button">Full screen</button>
+    </header>
+
+    <div id="recovery-banner" class="card warn hidden" data-testid="home-recovery-banner">
+      <p>A session was interrupted. Recover its laps into a results file:</p>
+      <div id="recovery-list" class="actions"></div>
+    </div>
+
+    <div id="resume-banner" class="card hidden" data-testid="home-resume-banner">
+      <p>A session is in progress.</p>
+      <button id="btn-resume" data-testid="home-resume-button">Back to timing</button>
+    </div>
+
+    <nav class="menu">
+      <button data-go="garage" data-testid="home-garage-button">Garage</button>
+      <button data-go="qualifying" data-testid="home-qualifying-button">Qualifying</button>
+      <button data-go="race" data-testid="home-race-button">Race</button>
+      <button data-go="camera" class="ghost" data-testid="home-camera-button">Camera setup</button>
+    </nav>
+
+    <div class="card">
+      <h2>Crossings</h2>
+      <p>Source: <strong id="source-kind" data-testid="home-source-kind">Simulation</strong></p>
+      <div class="actions">
+        <button id="btn-source-sim" class="ghost" data-testid="home-source-sim-button">Use simulation</button>
+        <button id="btn-source-camera" class="ghost" data-testid="home-source-camera-button">Use camera</button>
+      </div>
+      <p id="camera-home-note" class="hint"></p>
+      <label class="inline">Simulation mode
+        <select id="sim-mode" data-testid="home-sim-mode-select">
+          <option value="keyboard">Keyboard: keys 1-4 make a car cross the line</option>
+          <option value="auto">Auto: cars lap on their own</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="card">
+      <h2>Saved results</h2>
+      <ul id="results-list" class="plain" data-testid="home-results-list"></ul>
+    </div>
+  </section>
+
+  <!-- Garage -->
+  <section id="screen-garage" class="screen hidden" data-testid="garage-screen">
+    <header class="topbar">
+      <button data-go="home" class="ghost" data-testid="garage-back-button">‹ Home</button>
+      <h1>Garage</h1>
+    </header>
+    <table class="list">
+      <thead><tr><th>No.</th><th>Driver</th><th>Code</th><th>Team</th><th>Tag</th><th></th></tr></thead>
+      <tbody id="car-list" data-testid="garage-car-list"></tbody>
+    </table>
+    <form id="car-form" class="card form" data-testid="garage-car-form">
+      <h2 id="car-form-title">Add a car</h2>
+      <input type="hidden" id="car-id">
+      <label>Race number <input id="car-number" type="number" min="0" max="99" required data-testid="garage-number-input"></label>
+      <label>Driver name <input id="car-name" maxlength="40" required data-testid="garage-name-input"></label>
+      <label>Driver code <input id="car-code" maxlength="3" required placeholder="NOR" data-testid="garage-code-input"></label>
+      <label>Team <input id="car-team" list="team-presets" maxlength="30" required data-testid="garage-team-input"></label>
+      <datalist id="team-presets"></datalist>
+      <label>Team color <input id="car-color" type="color" value="#ff8000" data-testid="garage-color-input"></label>
+      <label>Tag ID (0-34) <input id="car-tag" type="number" min="0" max="34" required data-testid="garage-tag-input"></label>
+      <div class="actions">
+        <button type="submit" data-testid="garage-save-button">Save car</button>
+        <button type="button" id="car-clear" class="ghost" data-testid="garage-clear-button">Clear</button>
+      </div>
+      <p class="hint">Up to 4 cars. Race numbers and tag IDs must be unique. <a href="/tags" target="_blank" data-testid="garage-tag-sheet-link">Print tag sheet</a></p>
+    </form>
+  </section>
+
+  <!-- Qualifying setup -->
+  <section id="screen-qualifying" class="screen hidden" data-testid="qualifying-screen">
+    <header class="topbar">
+      <button data-go="home" class="ghost" data-testid="qualifying-back-button">‹ Home</button>
+      <h1>Qualifying setup</h1>
+    </header>
+    <form id="quali-form" class="card form" data-testid="qualifying-setup-form">
+      <fieldset><legend>Cars</legend><div id="quali-cars" class="picker" data-testid="qualifying-car-picker"></div></fieldset>
+      <label>Length (minutes) <input id="quali-minutes" type="number" min="1" max="30" step="0.5" required data-testid="qualifying-minutes-input"></label>
+      <label>Minimum lap time (seconds) <input id="quali-minlap" type="number" min="0.5" max="60" step="0.5" required data-testid="qualifying-min-lap-input"></label>
+      <div class="actions"><button type="submit" data-testid="qualifying-create-button">Go to timing screen</button></div>
+    </form>
+  </section>
+
+  <!-- Race setup -->
+  <section id="screen-race" class="screen hidden" data-testid="race-screen">
+    <header class="topbar">
+      <button data-go="home" class="ghost" data-testid="race-back-button">‹ Home</button>
+      <h1>Race setup</h1>
+    </header>
+    <form id="race-form" class="card form" data-testid="race-setup-form">
+      <fieldset><legend>Cars</legend><div id="race-cars" class="picker" data-testid="race-car-picker"></div></fieldset>
+      <fieldset><legend>Grid (pole first)</legend><ol id="race-grid" class="grid" data-testid="race-grid-list"></ol></fieldset>
+      <label>Laps <input id="race-laps" type="number" min="1" max="100" required data-testid="race-laps-input"></label>
+      <label>Jump start penalty (seconds) <input id="race-penalty" type="number" min="0" max="60" step="1" required data-testid="race-penalty-input"></label>
+      <label>Minimum lap time (seconds) <input id="race-minlap" type="number" min="0.5" max="60" step="0.5" required data-testid="race-min-lap-input"></label>
+      <div class="actions"><button type="submit" data-testid="race-create-button">Go to timing screen</button></div>
+    </form>
+  </section>
+
+  <!-- Camera setup -->
+  <section id="screen-camera" class="screen hidden" data-testid="camera-screen">
+    <header class="topbar">
+      <button data-go="home" class="ghost" data-testid="camera-back-button">‹ Home</button>
+      <h1>Camera setup</h1>
+    </header>
+    <div class="camera-layout">
+      <div class="camera-view">
+        <img id="camera-preview" alt="Camera preview" data-testid="camera-preview-image">
+        <p id="camera-click-hint" class="hint">Click the start of the line on the image, then the end.</p>
+      </div>
+      <div class="camera-side">
+        <div class="card">
+          <label class="inline">Camera
+            <select id="camera-device" data-testid="camera-device-select">
+              <option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option>
+            </select>
+          </label>
+          <div class="actions">
+            <button id="btn-camera-open" data-testid="camera-open-button">Open camera</button>
+            <button id="btn-camera-close" class="ghost" data-testid="camera-close-button">Close</button>
+          </div>
+          <p class="hint">Camera 0 is usually the MacBook's built-in camera. The Arducam is often 1. Pick the one that shows the track.</p>
+          <div id="camera-status" class="status-lines" data-testid="camera-status"></div>
+        </div>
+        <div class="card">
+          <h2>Start/finish line</h2>
+          <p id="camera-line-text" class="hint"></p>
+          <div class="actions">
+            <button id="btn-camera-direction" class="ghost" data-testid="camera-direction-button">Flip direction</button>
+          </div>
+          <label class="inline">Search margin (px) <input id="camera-margin" type="number" min="40" max="400" step="10" data-testid="camera-margin-input"></label>
+          <div class="actions"><button id="btn-camera-save" data-testid="camera-save-button">Save line</button></div>
+        </div>
+        <div class="card">
+          <h2>Cars seen (last 3 s)</h2>
+          <ul id="camera-seen" class="plain" data-testid="camera-seen-list"></ul>
+          <p id="camera-unknown" class="hint" data-testid="camera-unknown-tags"></p>
+          <p><a href="/tags" target="_blank" data-testid="camera-tag-sheet-link">Print tag sheet</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Timing -->
+  <section id="screen-timing" class="screen timing hidden" data-testid="timing-screen">
+    <header class="timing-header">
+      <div id="t-session" class="session-name" data-testid="timing-session-name"></div>
+      <div id="t-lap" class="lap" data-testid="timing-lap-text"></div>
+      <div id="t-clock" class="clock" data-testid="timing-clock"></div>
+    </header>
+    <div id="t-camera-warning" class="camera-warning hidden" data-testid="timing-camera-warning"></div>
+
+    <div id="t-lights" class="lights hidden" data-testid="timing-start-lights">
+      <div class="pod"><span></span><span></span></div>
+      <div class="pod"><span></span><span></span></div>
+      <div class="pod"><span></span><span></span></div>
+      <div class="pod"><span></span><span></span></div>
+      <div class="pod"><span></span><span></span></div>
+    </div>
+
+    <div id="t-final" class="banner final hidden" data-testid="timing-final-lap-banner">FINAL LAP</div>
+    <div id="t-chequered" class="banner chequered hidden" data-testid="timing-chequered-flag"><span>CHEQUERED FLAG</span></div>
+
+    <table class="tower" data-testid="timing-tower">
+      <thead><tr><th>P</th><th></th><th>No.</th><th>Driver</th><th>Laps</th><th>Last</th><th>Best</th><th>Gap</th><th>Int.</th></tr></thead>
+      <tbody id="t-rows"></tbody>
+    </table>
+    <div id="t-fastest" class="fastest" data-testid="timing-fastest-lap"></div>
+
+    <footer class="controls">
+      <div id="t-slots" class="slots" data-testid="timing-control-strip"></div>
+      <div class="main-controls">
+        <button id="btn-start" class="go" data-testid="timing-start-button">Start (Space)</button>
+        <button id="btn-abort" class="warn" data-testid="timing-abort-button">Abort start (Esc)</button>
+        <button id="btn-end" class="warn" data-testid="timing-end-button">End session</button>
+        <button id="btn-timing-home" class="ghost" data-testid="timing-home-button">Home</button>
+      </div>
+      <div class="keys-hint">Shift+1-4: +1 lap &nbsp;·&nbsp; Alt+1-4: -1 lap &nbsp;·&nbsp; <span id="sim-hint">1-4: car crosses the line (simulation)</span></div>
+    </footer>
+  </section>
+
+  <!-- Results -->
+  <section id="screen-results" class="screen hidden" data-testid="results-screen">
+    <header class="topbar"><h1 id="r-title">Results</h1></header>
+    <div id="r-winner" class="winner" data-testid="results-winner"></div>
+    <table class="list results">
+      <thead><tr><th>P</th><th>No.</th><th>Driver</th><th>Team</th><th>Laps</th><th>Time</th><th>Gap</th><th>Penalty</th><th>Best</th></tr></thead>
+      <tbody id="r-rows" data-testid="results-table"></tbody>
+    </table>
+    <p id="r-fastest" class="fastest" data-testid="results-fastest-lap"></p>
+    <p id="r-file" class="hint" data-testid="results-file-name"></p>
+    <div class="actions">
+      <button id="btn-results-home" class="ghost" data-testid="results-home-button">Home</button>
+      <button id="btn-results-race" data-testid="results-new-race-button">Set up a race</button>
+    </div>
+  </section>
+
+  <div id="confirm" class="modal hidden" data-testid="app-confirm-dialog">
+    <div class="modal-box">
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button id="confirm-yes" class="warn" data-testid="app-confirm-yes-button">Yes</button>
+        <button id="confirm-no" class="ghost" data-testid="app-confirm-no-button">No</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

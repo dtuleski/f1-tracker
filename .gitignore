@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv
+
+
+# Test tools
+.pytest_cache/
+.hypothesis/
+
+# User data (cars, settings, results, session logs)
+data/
+
+# macOS
+.DS_Store

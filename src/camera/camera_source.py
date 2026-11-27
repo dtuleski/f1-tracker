@@ -1,0 +1,272 @@
+"""Camera crossing source (component C3a, CR-10 to CR-16, CR-32).
+
+A background thread reads frames, finds tags in the search box around the
+line and feeds the Line Crossing Detector. Crossings are handed to the
+server's event loop thread-safely. The thread also keeps status (frame rate,
+processing time, tags seen) and a preview image for the setup screen.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Callable, Optional, Sequence
+
+import cv2
+import numpy as np
+
+from race_engine import Car, Clock, SessionType
+
+from .capture import CameraError, FrameSource, OpenCVCamera
+from .detector import TagDetector, to_gray
+from .geometry import Line, line_from_settings, search_box
+from .line_crossing import LineCrossing, LineCrossingDetector, TagDetection
+from .settings import CameraSettings
+
+CLOSED, OPENING, RUNNING, DISCONNECTED, ERROR = "closed", "opening", "running", "disconnected", "error"
+
+PREVIEW_INTERVAL_S = 0.1
+REOPEN_INTERVAL_S = 2.0
+FAIL_AFTER_S = 1.0
+STATS_WINDOW_S = 2.0
+SEEN_WINDOW_S = 3.0
+
+
+@dataclass(frozen=True)
+class CameraSourceStatus:
+    """Same shape as the app's SourceStatus."""
+
+    kind: str
+    running: bool
+    detail: dict = field(default_factory=dict)
+
+
+class CameraSource:
+    kind = "camera"
+
+    def __init__(
+        self,
+        clock: Clock,
+        settings: Callable[[], CameraSettings],
+        make_frame_source: Callable[[int], FrameSource] = OpenCVCamera,
+        labels: Callable[[], dict[int, str]] = dict,
+        preview_interval: float = PREVIEW_INTERVAL_S,
+        reopen_interval: float = REOPEN_INTERVAL_S,
+        fail_after: float = FAIL_AFTER_S,
+    ) -> None:
+        self._clock = clock
+        self._settings_provider = settings
+        self._make = make_frame_source
+        self._labels = labels
+        self._preview_interval = preview_interval
+        self._reopen_interval = reopen_interval
+        self._fail_after = fail_after
+
+        self._lock = threading.Lock()
+        self._thread: Optional[threading.Thread] = None
+        self._stop = threading.Event()
+        self._handler: Optional[Callable] = None
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+
+        self._detector = TagDetector()
+        self._crossings = LineCrossingDetector()
+        self._settings = CameraSettings()
+        self._line: Optional[Line] = None
+        self._size: Optional[tuple[int, int]] = None
+
+        self._state = CLOSED
+        self._message = ""
+        self._info: dict = {}
+        self._device: Optional[int] = None
+        self._frame_times: deque[float] = deque()
+        self._processing: deque[tuple[float, float]] = deque()
+        self._frames = 0
+        self._seen: dict[int, float] = {}
+        self._last_pass: dict[int, int] = {}
+        self._last_detections: list[TagDetection] = []
+        self._preview: Optional[bytes] = None
+        self._last_preview = 0.0
+
+    # ----- CrossingSource -------------------------------------------------
+
+    def attach_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        self._loop = loop
+
+    def start(self, on_crossing) -> None:
+        self._handler = on_crossing
+
+    def stop(self) -> None:
+        self._handler = None
+
+    def status(self) -> "CameraSourceStatus":
+        return CameraSourceStatus(kind=self.kind, running=self._state == RUNNING, detail={"camera_state": self._state})
+
+    def session_started(self, time: float, cars: Sequence[Car], session_type: SessionType) -> None:
+        pass
+
+    def session_ended(self) -> None:
+        pass
+
+    # ----- camera control -------------------------------------------------
+
+    @property
+    def state(self) -> str:
+        return self._state
+
+    def open(self, device_index: Optional[int] = None) -> None:
+        self.close()
+        self.configure(self._settings_provider())
+        self._device = self._settings.device_index if device_index is None else device_index
+        self._stop.clear()
+        self._state, self._message = OPENING, ""
+        self._thread = threading.Thread(target=self._run, name="camera", daemon=True)
+        self._thread.start()
+
+    def close(self) -> None:
+        if self._thread is not None:
+            self._stop.set()
+            self._thread.join(timeout=3.0)
+            self._thread = None
+        self._state, self._message = CLOSED, ""
+        self._preview = None
+
+    def configure(self, settings: CameraSettings) -> None:
+        with self._lock:
+            self._settings = settings
+            self._line = line_from_settings(settings, *self._size) if self._size else None
+            self._crossings.configure(self._line)
+
+    def preview_jpeg(self) -> Optional[bytes]:
+        return self._preview
+
+    def camera_status(self) -> dict:
+        now = self._clock.now()
+        with self._lock:
+            times = list(self._frame_times)
+            processing = [ms for _, ms in self._processing]
+            seen = {tag: t for tag, t in self._seen.items() if now - t <= SEEN_WINDOW_S}
+            last_pass = dict(self._last_pass)
+        fps = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 and times[-1] > times[0] else 0.0
+        return {
+            "state": self._state,
+            "message": self._message,
+            "device_index": self._device,
+            "width": self._info.get("width"),
+            "height": self._info.get("height"),
+            "fourcc": self._info.get("fourcc"),
+            "fps_measured": round(fps, 1),
+            "processing_ms": round(sum(processing) / len(processing), 2) if processing else None,
+            "frames": self._frames,
+            "seen_tags": sorted(seen),
+            "last_pass_frames": {str(k): v for k, v in last_pass.items()},
+            "has_line": self._line is not None,
+        }
+
+    # ----- processing (also called directly by tests) --------------------
+
+    def process_frame(self, frame: np.ndarray, frame_time: float) -> list[LineCrossing]:
+        gray = to_gray(frame)
+        height, width = gray.shape[:2]
+        with self._lock:
+            if self._size != (width, height):
+                self._size = (width, height)
+                self._line = line_from_settings(self._settings, width, height)
+                self._crossings.configure(self._line)
+            line, margin = self._line, self._settings.roi_margin_px
+        box = search_box(line, margin, width, height)
+        started = time.perf_counter()
+        detections = self._detector.detect(gray, frame_time, box)
+        with self._lock:
+            crossings = self._crossings.update(detections)
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            self._frames += 1
+            self._frame_times.append(frame_time)
+            self._processing.append((frame_time, elapsed_ms))
+            while self._frame_times and frame_time - self._frame_times[0] > STATS_WINDOW_S:
+                self._frame_times.popleft()
+            while self._processing and frame_time - self._processing[0][0] > STATS_WINDOW_S:
+                self._processing.popleft()
+            for d in detections:
+                self._seen[d.tag_id] = frame_time
+            for c in crossings:
+                self._last_pass[c.event.tag_id] = c.frames_seen
+            self._last_detections = detections
+        for c in crossings:
+            self._emit(c)
+        if frame_time - self._last_preview >= self._preview_interval:
+            self._last_preview = frame_time
+            self._preview = self._render_preview(gray, line, box, detections)
+        return crossings
+
+    def _emit(self, crossing: LineCrossing) -> None:
+        handler = self._handler
+        if handler is None:
+            return  # setup preview only (CR-32)
+        if self._loop is not None and self._loop.is_running():
+            self._loop.call_soon_threadsafe(handler, crossing.event)
+        else:
+            handler(crossing.event)
+
+    def _render_preview(self, gray, line, box, detections) -> bytes:
+        image = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+        labels = self._labels()
+        x0, y0, x1, y1 = box
+        cv2.rectangle(image, (x0, y0), (x1 - 1, y1 - 1), (80, 80, 80), 1)
+        if line is not None:
+            a, b = (int(line.ax), int(line.ay)), (int(line.bx), int(line.by))
+            cv2.line(image, a, b, (0, 0, 255), 2)
+            nx, ny = line.normal()
+            mx, my = (line.ax + line.bx) / 2, (line.ay + line.by) / 2
+            cv2.arrowedLine(image, (int(mx), int(my)), (int(mx + nx * 60), int(my + ny * 60)), (0, 0, 255), 2, tipLength=0.3)
+        for d in detections:
+            pts = np.array(d.corners, dtype=np.int32).reshape(-1, 1, 2)
+            cv2.polylines(image, [pts], True, (0, 255, 0), 2)
+            text = labels.get(d.tag_id, f"tag {d.tag_id}")
+            cv2.putText(image, text, (int(d.center[0]) + 12, int(d.center[1]) - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+        ok, jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        return jpeg.tobytes() if ok else b""
+
+    # ----- thread ---------------------------------------------------------
+
+    def _run(self) -> None:
+        source: Optional[FrameSource] = None
+        failing_since: Optional[float] = None
+        was_running = False
+        while not self._stop.is_set():
+            if source is None:
+                try:
+                    source = self._make(self._device or 0)
+                    self._info = source.open()
+                    self._state, self._message = RUNNING, ""
+                    was_running, failing_since = True, None
+                except CameraError as e:
+                    source = None
+                    self._state = DISCONNECTED if was_running else ERROR
+                    self._message = str(e)
+                    self._stop.wait(self._reopen_interval)
+                    continue
+            ok, frame = source.read()
+            now = self._clock.now()
+            if not ok or frame is None:
+                failing_since = failing_since if failing_since is not None else time.monotonic()
+                if time.monotonic() - failing_since >= self._fail_after:
+                    source.close()
+                    source = None
+                    self._state = DISCONNECTED
+                    self._message = "Camera stopped sending images. Trying to reconnect."
+                    self._stop.wait(self._reopen_interval)
+                else:
+                    self._stop.wait(0.005)
+                continue
+            failing_since = None
+            if self._state != RUNNING:
+                self._state, self._message = RUNNING, ""
+            try:
+                self.process_frame(frame, now)
+            except Exception as e:  # keep the thread alive; show the problem
+                self._message = f"Frame processing error: {e}"
+        if source is not None:
+            source.close()

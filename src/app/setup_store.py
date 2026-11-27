@@ -1,0 +1,180 @@
+"""Setup Store (component C6): the garage and saved settings.
+
+Files in the data folder:
+- ``cars.json``: registered cars
+- ``settings.json``: session defaults, camera settings, last qualifying order
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import uuid
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from typing import Any, Optional
+
+from camera.constants import MAX_TAG_ID
+from camera.settings import CameraSettings
+from race_engine import Car
+from race_engine.serialization import car_from_dict, car_to_dict
+from race_engine.validation import (
+    DEFAULT_JUMP_START_PENALTY_S,
+    DEFAULT_LAPS,
+    DEFAULT_MIN_LAP_TIME_S,
+    DEFAULT_QUALIFYING_S,
+    MAX_CARS,
+)
+
+_CODE = re.compile(r"^[A-Z]{3}$")
+_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+class SetupError(ValueError):
+    """Setup input that breaks a rule. The message is shown to the user."""
+
+
+@dataclass(frozen=True)
+class Defaults:
+    laps: int = DEFAULT_LAPS
+    qualifying_minutes: float = DEFAULT_QUALIFYING_S / 60
+    jump_start_penalty_s: float = DEFAULT_JUMP_START_PENALTY_S
+    min_lap_time_s: float = DEFAULT_MIN_LAP_TIME_S
+
+
+def _write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def _read_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    with path.open("r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def normalize_car(car: Car) -> Car:
+    """Trim text and upper-case the driver code."""
+    return replace(
+        car,
+        driver_name=car.driver_name.strip(),
+        driver_code=car.driver_code.strip().upper(),
+        team=car.team.strip(),
+        team_color=car.team_color.strip(),
+    )
+
+
+def validate_car(car: Car) -> None:
+    if not (0 <= car.number <= 99):
+        raise SetupError("Race number must be between 0 and 99.")
+    if not car.driver_name or len(car.driver_name) > 40:
+        raise SetupError("Driver name must be 1 to 40 characters.")
+    if not _CODE.match(car.driver_code):
+        raise SetupError("Driver code must be 3 letters, for example NOR.")
+    if not car.team or len(car.team) > 30:
+        raise SetupError("Team must be 1 to 30 characters.")
+    if not _COLOR.match(car.team_color):
+        raise SetupError("Team color must look like #FF8000.")
+    if not (0 <= car.tag_id <= MAX_TAG_ID):
+        raise SetupError(f"Tag ID must be between 0 and {MAX_TAG_ID}.")
+
+
+class SetupStore:
+    def __init__(self, data_dir: Path) -> None:
+        self.data_dir = Path(data_dir)
+        self.cars_file = self.data_dir / "cars.json"
+        self.settings_file = self.data_dir / "settings.json"
+
+    # ----- cars -----------------------------------------------------------
+
+    def list_cars(self) -> list[Car]:
+        data = _read_json(self.cars_file, {"cars": []})
+        return [car_from_dict(c) for c in data.get("cars", [])]
+
+    def get_car(self, car_id: str) -> Optional[Car]:
+        return next((c for c in self.list_cars() if c.id == car_id), None)
+
+    def save_car(self, car: Car) -> Car:
+        """Add (empty id) or update a car. Enforces the 4-car limit and unique numbers and tags."""
+        car = normalize_car(car)
+        validate_car(car)
+        cars = self.list_cars()
+        others = [c for c in cars if c.id != car.id]
+        if not car.id:
+            if len(cars) >= MAX_CARS:
+                raise SetupError(f"The garage holds at most {MAX_CARS} cars. Delete one first.")
+            car = replace(car, id=f"c{uuid.uuid4().hex[:8]}")
+        elif len(others) == len(cars):
+            raise SetupError("That car no longer exists.")
+        for other in others:
+            if other.number == car.number:
+                raise SetupError(f"Number {car.number} is already used by {other.driver_code}.")
+            if other.tag_id == car.tag_id:
+                raise SetupError(f"Tag {car.tag_id} is already used by {other.driver_code}.")
+        updated = [car if c.id == car.id else c for c in cars] if len(others) < len(cars) else cars + [car]
+        _write_json(self.cars_file, {"cars": [car_to_dict(c) for c in updated]})
+        return car
+
+    def delete_car(self, car_id: str) -> None:
+        cars = self.list_cars()
+        remaining = [c for c in cars if c.id != car_id]
+        if len(remaining) == len(cars):
+            raise SetupError("That car no longer exists.")
+        _write_json(self.cars_file, {"cars": [car_to_dict(c) for c in remaining]})
+        order = [i for i in self.get_last_qualifying_order() if i != car_id]
+        self.save_last_qualifying_order(order)
+
+    # ----- settings -------------------------------------------------------
+
+    def _settings(self) -> dict:
+        return _read_json(self.settings_file, {})
+
+    def _save_settings(self, settings: dict) -> None:
+        _write_json(self.settings_file, settings)
+
+    def get_defaults(self) -> Defaults:
+        stored = self._settings().get("defaults", {})
+        base = asdict(Defaults())
+        base.update({k: v for k, v in stored.items() if k in base})
+        return Defaults(
+            laps=int(base["laps"]),
+            qualifying_minutes=float(base["qualifying_minutes"]),
+            jump_start_penalty_s=float(base["jump_start_penalty_s"]),
+            min_lap_time_s=float(base["min_lap_time_s"]),
+        )
+
+    def save_defaults(self, defaults: Defaults) -> Defaults:
+        settings = self._settings()
+        settings["defaults"] = asdict(defaults)
+        self._save_settings(settings)
+        return defaults
+
+    def suggest_tag_id(self) -> Optional[int]:
+        """Lowest tag ID no car uses (CR-02), or None if all are taken."""
+        used = {c.tag_id for c in self.list_cars()}
+        return next((i for i in range(MAX_TAG_ID + 1) if i not in used), None)
+
+    def get_camera_settings(self) -> CameraSettings:
+        return CameraSettings.from_dict(self._settings().get("camera"))
+
+    def save_camera_settings(self, camera: CameraSettings) -> CameraSettings:
+        camera.validate()
+        settings = self._settings()
+        settings["camera"] = camera.to_dict()
+        self._save_settings(settings)
+        return camera
+
+    def get_last_qualifying_order(self) -> list[str]:
+        return list(self._settings().get("last_qualifying_order", []))
+
+    def save_last_qualifying_order(self, order: list[str]) -> None:
+        settings = self._settings()
+        settings["last_qualifying_order"] = list(order)
+        self._save_settings(settings)

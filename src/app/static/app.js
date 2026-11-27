@@ -1,0 +1,570 @@
+// F1 Tracker page. Holds no race logic: it shows what the server sends and
+// sends back button presses and keys. All user text goes through textContent.
+"use strict";
+
+const TEAM_PRESETS = [
+  ["McLaren", "#FF8000"], ["Red Bull", "#3671C6"], ["Ferrari", "#E8002D"], ["Mercedes", "#27F4D2"],
+  ["Aston Martin", "#229971"], ["Alpine", "#0093CC"], ["Williams", "#64C4FF"], ["Racing Bulls", "#6692FF"],
+  ["Sauber", "#52E252"], ["Haas", "#B6BABD"],
+];
+
+const ui = {
+  screen: "home",
+  server: null,        // latest state pushed by the server
+  cars: [],
+  defaults: null,
+  grid: [],            // race setup grid order (car ids)
+  stayHome: false,     // user chose Home while a session runs
+};
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined) continue;
+    if (key === "text") node.textContent = value;
+    else if (key === "className") node.className = value;
+    else if (key === "style") Object.assign(node.style, value);
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value);
+  }
+  for (const child of [].concat(children)) if (child) node.appendChild(child);
+  return node;
+}
+
+// ----- server calls ------------------------------------------------------
+
+async function api(method, path, body) {
+  const response = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    let message = data.error;
+    if (!message && Array.isArray(data.detail)) message = "Please check the values entered.";
+    throw new Error(message || `Request failed (${response.status})`);
+  }
+  return data;
+}
+
+async function act(method, path, body) {
+  try {
+    const data = await api(method, path, body);
+    if (data && data.session !== undefined) applyState(data);
+    return data;
+  } catch (error) {
+    toast(error.message);
+    return null;
+  }
+}
+
+let toastTimer = null;
+function toast(message) {
+  const box = $("toast");
+  box.textContent = message;
+  box.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => box.classList.add("hidden"), 4000);
+}
+
+function confirmBox(text) {
+  return new Promise((resolve) => {
+    $("confirm-text").textContent = text;
+    $("confirm").classList.remove("hidden");
+    const done = (answer) => {
+      $("confirm").classList.add("hidden");
+      $("confirm-yes").onclick = $("confirm-no").onclick = null;
+      resolve(answer);
+    };
+    $("confirm-yes").onclick = () => done(true);
+    $("confirm-no").onclick = () => done(false);
+  });
+}
+
+// ----- live updates (WebSocket with reconnect) --------------------------
+
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => $("connection").classList.add("hidden");
+  ws.onmessage = (event) => applyState(JSON.parse(event.data));
+  ws.onclose = () => {
+    $("connection").classList.remove("hidden");
+    setTimeout(connect, 1000);
+  };
+}
+
+function applyState(state) {
+  const previous = ui.server && ui.server.session;
+  ui.server = state;
+  const session = state.session;
+  if (session && !session.over && !ui.stayHome && !["timing"].includes(ui.screen)
+      && (!previous || previous.session_id !== session.session_id || ui.screen === "results")) {
+    show("timing");
+  }
+  if (!previous && session && session.over && session.classification) show("results");
+  if (session && session.over && ui.screen === "timing") {
+    if (session.status === "cancelled") {
+      toast("Race cancelled before lights out. Nothing was saved.");
+      act("POST", "/api/session/close");
+      show("home");
+    } else {
+      show("results");
+    }
+  }
+  render();
+}
+
+// ----- screens ----------------------------------------------------------
+
+function show(name) {
+  if (ui.screen === "camera" && name !== "camera") leaveCamera();
+  ui.screen = name;
+  for (const screen of document.querySelectorAll(".screen")) screen.classList.add("hidden");
+  $(`screen-${name}`).classList.remove("hidden");
+  if (name === "garage") loadGarage();
+  if (name === "qualifying" || name === "race") loadSetup(name);
+  if (name === "home") loadResults();
+  if (name === "camera") enterCamera();
+  render();
+}
+
+function render() {
+  if (!ui.server) return;
+  if (ui.screen === "home") renderHome();
+  if (ui.screen === "timing") renderTiming();
+  if (ui.screen === "results") renderResults();
+}
+
+// ----- home ---------------------------------------------------------------
+
+function renderHome() {
+  const state = ui.server;
+  const session = state.session;
+  $("resume-banner").classList.toggle("hidden", !(session && !session.over));
+  const recovery = state.recovery || [];
+  $("recovery-banner").classList.toggle("hidden", recovery.length === 0);
+  const list = $("recovery-list");
+  list.replaceChildren(...recovery.map((name, i) => el("button", {
+    text: `Recover ${name.replace(".jsonl", "")}`,
+    "data-testid": `home-recover-button-${i + 1}`,
+    onclick: async () => {
+      const data = await act("POST", `/api/recovery/${encodeURIComponent(name)}`);
+      if (data) toast(data.result_file ? `Saved ${data.result_file}` : "Nothing to save: that session never started.");
+      loadResults();
+    },
+  })));
+  const source = state.source || {};
+  const camera = state.camera;
+  const running = Boolean(session && !session.over);
+  $("source-kind").textContent = source.kind === "camera" ? "Camera" : "Simulation";
+  $("sim-mode").value = source.mode || "keyboard";
+  $("sim-mode").disabled = source.kind !== "sim";
+  $("btn-source-sim").disabled = running || source.kind === "sim";
+  $("btn-source-camera").disabled = running || source.kind === "camera" || !camera || camera.state !== "running";
+  $("camera-home-note").textContent = !camera ? "" : camera.state === "running"
+    ? "Camera is running." : "Open the camera in Camera setup to use it for timing.";
+}
+
+async function loadResults() {
+  try {
+    const files = await api("GET", "/api/results");
+    $("results-list").replaceChildren(...(files.length ? files : ["No results yet."]).slice(0, 10)
+      .map((name) => el("li", { text: name })));
+  } catch (error) { /* shown on next action */ }
+}
+
+// ----- garage ---------------------------------------------------------------
+
+async function loadGarage() {
+  ui.cars = await api("GET", "/api/cars").catch(() => []);
+  const rows = ui.cars.map((car, i) => el("tr", {}, [
+    el("td", { text: String(car.number) }),
+    el("td", {}, [el("span", { className: "stripe", style: { background: car.team_color } }), el("span", { text: car.driver_name })]),
+    el("td", { text: car.driver_code }),
+    el("td", { text: car.team }),
+    el("td", { text: String(car.tag_id) }),
+    el("td", {}, [
+      el("button", { text: "Edit", className: "ghost", "data-testid": `garage-edit-button-${i + 1}`, onclick: () => editCar(car) }),
+      el("button", {
+        text: "Delete", className: "warn", "data-testid": `garage-delete-button-${i + 1}`,
+        onclick: async () => {
+          if (await confirmBox(`Delete ${car.driver_code} #${car.number}?`)) {
+            await act("DELETE", `/api/cars/${encodeURIComponent(car.id)}`);
+            loadGarage();
+          }
+        },
+      }),
+    ]),
+  ]));
+  $("car-list").replaceChildren(...(rows.length ? rows : [el("tr", {}, [el("td", { text: "No cars yet. Add one below.", colspan: "6" })])]));
+  $("team-presets").replaceChildren(...TEAM_PRESETS.map(([team]) => el("option", { value: team })));
+}
+
+function editCar(car) {
+  $("car-form-title").textContent = car ? `Edit ${car.driver_code}` : "Add a car";
+  $("car-id").value = car ? car.id : "";
+  $("car-number").value = car ? car.number : "";
+  $("car-name").value = car ? car.driver_name : "";
+  $("car-code").value = car ? car.driver_code : "";
+  $("car-team").value = car ? car.team : "";
+  $("car-color").value = car ? car.team_color.toLowerCase() : "#ff8000";
+  $("car-tag").value = car ? car.tag_id : "";
+  if (!car) api("GET", "/api/cars/suggest-tag").then((d) => { if (d.tag_id !== null && !$("car-id").value) $("car-tag").value = d.tag_id; }).catch(() => {});
+}
+
+$("car-team").addEventListener("change", () => {
+  const preset = TEAM_PRESETS.find(([team]) => team.toLowerCase() === $("car-team").value.trim().toLowerCase());
+  if (preset) $("car-color").value = preset[1].toLowerCase();
+});
+
+$("car-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const body = {
+    id: $("car-id").value || null,
+    number: Number($("car-number").value),
+    driver_name: $("car-name").value,
+    driver_code: $("car-code").value.toUpperCase(),
+    team: $("car-team").value,
+    team_color: $("car-color").value.toUpperCase(),
+    tag_id: Number($("car-tag").value),
+  };
+  try {
+    await api("POST", "/api/cars", body);
+    editCar(null);
+    loadGarage();
+  } catch (error) { toast(error.message); }
+});
+$("car-clear").addEventListener("click", () => editCar(null));
+
+// ----- qualifying and race setup -----------------------------------------
+
+async function loadSetup(kind) {
+  ui.cars = await api("GET", "/api/cars").catch(() => []);
+  ui.defaults = await api("GET", "/api/defaults").catch(() => null);
+  const d = ui.defaults || { laps: 10, qualifying_minutes: 3, jump_start_penalty_s: 5, min_lap_time_s: 5 };
+  const picker = $(kind === "race" ? "race-cars" : "quali-cars");
+  picker.replaceChildren(...(ui.cars.length ? ui.cars.map((car, i) => el("label", {}, [
+    el("input", {
+      type: "checkbox", value: car.id, checked: "checked", "data-testid": `${kind}-car-checkbox-${i + 1}`,
+      onchange: () => kind === "race" && refreshGrid(),
+    }),
+    el("span", { className: "stripe", style: { background: car.team_color } }),
+    el("span", { text: `#${car.number} ${car.driver_code}` }),
+  ])) : [el("p", { className: "hint", text: "Add cars in the Garage first." })]));
+  if (kind === "qualifying") {
+    $("quali-minutes").value = d.qualifying_minutes;
+    $("quali-minlap").value = d.min_lap_time_s;
+  } else {
+    $("race-laps").value = d.laps;
+    $("race-penalty").value = d.jump_start_penalty_s;
+    $("race-minlap").value = d.min_lap_time_s;
+    refreshGrid();
+  }
+}
+
+function pickedCars(kind) {
+  return [...$(kind === "race" ? "race-cars" : "quali-cars").querySelectorAll("input:checked")].map((i) => i.value);
+}
+
+async function refreshGrid() {
+  const ids = pickedCars("race");
+  const data = await api("POST", "/api/grid", { car_ids: ids }).catch(() => ({ grid_order: ids }));
+  ui.grid = data.grid_order;
+  renderGrid();
+}
+
+function renderGrid() {
+  const byId = Object.fromEntries(ui.cars.map((c) => [c.id, c]));
+  const move = (i, step) => {
+    const j = i + step;
+    if (j < 0 || j >= ui.grid.length) return;
+    [ui.grid[i], ui.grid[j]] = [ui.grid[j], ui.grid[i]];
+    renderGrid();
+  };
+  $("race-grid").replaceChildren(...ui.grid.map((id, i) => el("li", {}, [
+    el("span", { className: "name", text: `#${byId[id].number} ${byId[id].driver_code}` }),
+    el("button", { type: "button", className: "ghost", text: "▲", "data-testid": `race-grid-up-button-${i + 1}`, onclick: () => move(i, -1) }),
+    el("button", { type: "button", className: "ghost", text: "▼", "data-testid": `race-grid-down-button-${i + 1}`, onclick: () => move(i, 1) }),
+  ])));
+}
+
+async function saveDefaults(changes) {
+  const d = Object.assign({}, ui.defaults || {}, changes);
+  await api("PUT", "/api/defaults", d).catch(() => null);
+}
+
+$("quali-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const minutes = Number($("quali-minutes").value);
+  const minLap = Number($("quali-minlap").value);
+  ui.stayHome = false;
+  const data = await act("POST", "/api/qualifying", { car_ids: pickedCars("qualifying"), minutes, min_lap_time_s: minLap });
+  if (data) {
+    saveDefaults({ qualifying_minutes: minutes, min_lap_time_s: minLap });
+    show("timing");
+  }
+});
+
+$("race-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const laps = Number($("race-laps").value);
+  const penalty = Number($("race-penalty").value);
+  const minLap = Number($("race-minlap").value);
+  ui.stayHome = false;
+  const data = await act("POST", "/api/race", {
+    car_ids: pickedCars("race"), grid_order: ui.grid, laps, jump_start_penalty_s: penalty, min_lap_time_s: minLap,
+  });
+  if (data) {
+    saveDefaults({ laps, jump_start_penalty_s: penalty, min_lap_time_s: minLap });
+    show("timing");
+  }
+});
+
+// ----- timing screen ------------------------------------------------------
+
+function renderTiming() {
+  const s = ui.server.session;
+  if (!s) { show("home"); return; }
+  const isRace = s.session_type === "race";
+  $("t-session").textContent = isRace ? "Race" : "Qualifying";
+  $("t-lap").textContent = s.lap_text;
+  $("t-clock").textContent = s.clock;
+
+  const showLights = isRace && (s.status === "ready" || s.status === "sequence");
+  $("t-lights").classList.toggle("hidden", !showLights);
+  [...$("t-lights").children].forEach((pod, i) => pod.classList.toggle("on", i < s.lights_on));
+  $("t-final").classList.toggle("hidden", !s.final_lap);
+  $("t-chequered").classList.toggle("hidden", !s.chequered);
+
+  const camera = ui.server.camera;
+  const cameraProblem = ui.server.source && ui.server.source.kind === "camera" && camera && camera.state !== "running";
+  $("t-camera-warning").classList.toggle("hidden", !cameraProblem);
+  $("t-camera-warning").textContent = cameraProblem ? `Camera ${camera.state}: ${camera.message || "no images"}. Add laps by hand with Shift+1-4.` : "";
+
+  $("t-rows").replaceChildren(...s.rows.map((r) => {
+    const driver = el("td", { className: "key" }, [el("span", { text: r.code })]);
+    if (r.jump_start) driver.appendChild(el("span", { className: "badge jump", text: `JUMP ${r.penalty}` }));
+    if (r.finished && !r.dnf && isRace) driver.appendChild(el("span", { className: "badge flag", text: "FINISHED" }));
+    if (r.dnf) driver.appendChild(el("span", { className: "badge dnf", text: "DNF" }));
+    const last = el("td", { text: r.last_lap, className: [r.last_lap_color === "none" ? "" : r.last_lap_color, r.last_lap_manual ? "manual" : ""].join(" ").trim() });
+    return el("tr", { className: r.dnf ? "dnf" : "", "data-testid": `timing-row-${r.position}` }, [
+      el("td", { className: "key", text: String(r.position) }),
+      el("td", { className: "team", style: { background: r.color } }),
+      el("td", { text: String(r.number) }),
+      driver,
+      el("td", { className: "key", text: String(r.laps) }),
+      last,
+      el("td", { text: r.best_lap, className: r.best_lap_purple ? "purple" : "" }),
+      el("td", { className: "key", text: r.dnf ? "DNF" : r.gap }),
+      el("td", { text: r.interval }),
+    ]);
+  }));
+  $("t-fastest").textContent = s.fastest_lap ? `Fastest lap: ${s.fastest_lap.code} ${s.fastest_lap.time}` : "";
+
+  const running = ["running", "chequered", "overtime"].includes(s.status);
+  $("t-slots").replaceChildren(...s.controls.map((c) => el("div", { className: "slot" }, [
+    el("span", { className: "label", text: `${c.slot} ${c.code}` }),
+    el("button", { text: "+1", "data-testid": `timing-slot${c.slot}-plus-button`, disabled: running ? null : "disabled", onclick: () => correct(c.car_id, 1) }),
+    el("button", { text: "-1", className: "ghost", "data-testid": `timing-slot${c.slot}-minus-button`, disabled: running ? null : "disabled", onclick: () => correct(c.car_id, -1) }),
+    el("button", { text: "DNF", className: "warn", "data-testid": `timing-slot${c.slot}-dnf-button`, disabled: s.over ? "disabled" : null, onclick: () => dnf(c) }),
+  ])));
+
+  $("btn-start").classList.toggle("hidden", s.status !== "ready");
+  $("btn-abort").classList.toggle("hidden", s.status !== "sequence");
+  $("btn-end").classList.toggle("hidden", s.over);
+  const sim = ui.server.source && ui.server.source.kind === "sim" && ui.server.source.mode === "keyboard";
+  $("sim-hint").classList.toggle("hidden", !sim);
+}
+
+function correct(carId, delta) { act("POST", "/api/session/correct", { car_id: carId, delta }); }
+
+async function dnf(control) {
+  if (await confirmBox(`Retire ${control.code} (DNF)?`)) act("POST", "/api/session/dnf", { car_id: control.car_id });
+}
+
+async function endSession() {
+  if (await confirmBox("End the session now?")) act("POST", "/api/session/end");
+}
+
+$("btn-start").addEventListener("click", () => act("POST", "/api/session/start"));
+$("btn-abort").addEventListener("click", () => act("POST", "/api/session/abort"));
+$("btn-end").addEventListener("click", endSession);
+$("btn-timing-home").addEventListener("click", () => { ui.stayHome = true; show("home"); });
+
+// Keyboard shortcuts (NFR-U4).
+document.addEventListener("keydown", (event) => {
+  if (ui.screen !== "timing" || !ui.server || !ui.server.session) return;
+  if (!$("confirm").classList.contains("hidden")) return;
+  const s = ui.server.session;
+  if (event.code === "Space") {
+    event.preventDefault();
+    if (s.status === "ready") act("POST", "/api/session/start");
+    return;
+  }
+  if (event.code === "Escape") {
+    if (s.status === "sequence") act("POST", "/api/session/abort");
+    return;
+  }
+  const match = /^Digit([1-4])$/.exec(event.code);
+  if (!match) return;
+  event.preventDefault();
+  const slot = Number(match[1]);
+  const control = s.controls.find((c) => c.slot === slot);
+  if (!control) return;
+  if (event.shiftKey) correct(control.car_id, 1);
+  else if (event.altKey) correct(control.car_id, -1);
+  else if (ui.server.source.kind === "sim" && ui.server.source.mode === "keyboard") act("POST", "/api/sim/key", { slot });
+});
+
+// ----- camera setup ---------------------------------------------------------
+
+const cam = { timer: null, settings: null, pending: [], cars: [] };
+
+async function enterCamera() {
+  cam.cars = await api("GET", "/api/cars").catch(() => []);
+  cam.settings = await api("GET", "/api/camera/settings").catch(() => null);
+  cam.pending = [];
+  if (cam.settings) {
+    $("camera-device").value = String(cam.settings.device_index);
+    $("camera-margin").value = cam.settings.roi_margin_px;
+  }
+  $("camera-preview").src = `/api/camera/preview.mjpg?t=${Date.now()}`;
+  renderCameraLine();
+  pollCamera();
+  cam.timer = setInterval(pollCamera, 1000);
+}
+
+function leaveCamera() {
+  clearInterval(cam.timer);
+  cam.timer = null;
+  $("camera-preview").removeAttribute("src");
+}
+
+function renderCameraLine() {
+  const s = cam.settings;
+  const fmt = (p) => `(${Math.round(p[0] * 100)}%, ${Math.round(p[1] * 100)}%)`;
+  let text = s && s.line_start ? `Saved line ${fmt(s.line_start)} to ${fmt(s.line_end)}, direction ${s.direction > 0 ? "+1" : "-1"} (red arrow points where cars go).` : "No line saved yet.";
+  if (cam.pending.length === 1) text = `New line: start ${fmt(cam.pending[0])}. Now click the end.`;
+  if (cam.pending.length === 2) text = `New line ${fmt(cam.pending[0])} to ${fmt(cam.pending[1])}. Press Save line.`;
+  $("camera-line-text").textContent = text;
+}
+
+async function pollCamera() {
+  const s = await api("GET", "/api/camera/status").catch(() => null);
+  if (!s) return;
+  const lines = [
+    `State: ${s.state}${s.message ? " (" + s.message + ")" : ""}`,
+    s.width ? `Image: ${s.width}x${s.height} ${s.fourcc || ""}` : "",
+    `Frame rate: ${s.fps_measured} fps`,
+    s.processing_ms !== null ? `Detection: ${s.processing_ms} ms per frame` : "",
+    s.has_line ? "" : "No line yet: tags are searched in the whole image and no laps are counted.",
+  ].filter(Boolean);
+  $("camera-status").replaceChildren(...lines.map((t) => el("div", { text: t })));
+  const seen = new Set(s.seen_tags);
+  $("camera-seen").replaceChildren(...(cam.cars.length ? cam.cars.map((car) => {
+    const frames = s.last_pass_frames[String(car.tag_id)];
+    return el("li", {}, [
+      el("span", { text: `#${car.number} ${car.driver_code} (tag ${car.tag_id}): ` }),
+      el("span", { className: seen.has(car.tag_id) ? "seen" : "not-seen", text: seen.has(car.tag_id) ? "seen" : "not seen" }),
+      el("span", { text: frames !== undefined ? `, last pass ${frames} frames` : "" }),
+    ]);
+  }) : [el("li", { text: "No cars in the garage." })]));
+  const known = new Set(cam.cars.map((c) => c.tag_id));
+  const unknown = s.seen_tags.filter((t) => !known.has(t));
+  $("camera-unknown").textContent = unknown.length ? `Tags seen that no car uses: ${unknown.join(", ")}` : "";
+  if (s.state === "running" && !$("camera-preview").getAttribute("src")) $("camera-preview").src = `/api/camera/preview.mjpg?t=${Date.now()}`;
+}
+
+$("camera-preview").addEventListener("click", (event) => {
+  const img = event.currentTarget;
+  const point = [event.offsetX / img.clientWidth, event.offsetY / img.clientHeight];
+  cam.pending = cam.pending.length >= 2 ? [point] : cam.pending.concat([point]);
+  renderCameraLine();
+});
+
+$("btn-camera-direction").addEventListener("click", () => {
+  if (!cam.settings) return;
+  cam.settings.direction = -cam.settings.direction;
+  renderCameraLine();
+  saveCamera(false);
+});
+
+async function saveCamera(useNewLine = true) {
+  const s = cam.settings || { direction: 1, roi_margin_px: 150, tag_size_mm: 15 };
+  const line = useNewLine && cam.pending.length === 2 ? cam.pending : [s.line_start, s.line_end];
+  if (useNewLine && cam.pending.length === 1) { toast("Click the end of the line first."); return; }
+  const body = {
+    line_start: line[0], line_end: line[1], direction: s.direction,
+    roi_margin_px: Number($("camera-margin").value), tag_size_mm: s.tag_size_mm,
+  };
+  try {
+    cam.settings = await api("PUT", "/api/camera/settings", body);
+    cam.pending = [];
+    renderCameraLine();
+  } catch (error) { toast(error.message); }
+}
+
+$("btn-camera-save").addEventListener("click", () => saveCamera(true));
+$("btn-camera-open").addEventListener("click", async () => {
+  await act("POST", "/api/camera/open", { device_index: Number($("camera-device").value) });
+  setTimeout(() => { $("camera-preview").src = `/api/camera/preview.mjpg?t=${Date.now()}`; }, 800);
+  pollCamera();
+});
+$("btn-camera-close").addEventListener("click", async () => { await act("POST", "/api/camera/close"); leaveCamera(); enterCamera(); });
+$("btn-source-sim").addEventListener("click", () => act("POST", "/api/source", { kind: "sim" }));
+$("btn-source-camera").addEventListener("click", () => act("POST", "/api/source", { kind: "camera" }));
+
+// ----- results --------------------------------------------------------------
+
+function renderResults() {
+  const s = ui.server.session;
+  if (!s || !s.classification) return;
+  const c = s.classification;
+  const isRace = s.session_type === "race";
+  $("r-title").textContent = isRace ? "Race results" : "Qualifying results";
+  $("r-winner").replaceChildren(c.winner
+    ? el("div", {}, [
+      el("span", { className: "small", text: isRace ? "WINNER" : "POLE POSITION" }),
+      el("span", { className: "stripe", style: { background: c.winner.color } }),
+      el("span", { text: `#${c.winner.number} ${c.winner.name}` }),
+    ])
+    : el("span", { text: "No classified finishers." }));
+  $("r-rows").replaceChildren(...c.rows.map((r) => el("tr", { "data-testid": `results-row-${r.position}` }, [
+    el("td", { text: String(r.position) }),
+    el("td", { text: String(r.number) }),
+    el("td", {}, [el("span", { className: "stripe", style: { background: r.color } }), el("span", { text: r.code })]),
+    el("td", { text: r.team }),
+    el("td", { text: String(r.laps) }),
+    el("td", { text: r.total_time }),
+    el("td", { text: r.gap }),
+    el("td", { text: r.penalty }),
+    el("td", { text: r.best_lap }),
+  ])));
+  $("r-fastest").textContent = c.fastest_lap ? `Fastest lap: ${c.fastest_lap.name} ${c.fastest_lap.time} (lap ${c.fastest_lap.lap})` : "";
+  $("r-file").textContent = s.result_file ? `Saved as ${s.result_file}` : "";
+}
+
+async function leaveResults(next) {
+  await act("POST", "/api/session/close");
+  show(next);
+}
+$("btn-results-home").addEventListener("click", () => leaveResults("home"));
+$("btn-results-race").addEventListener("click", () => leaveResults("race"));
+
+// ----- navigation and start-up --------------------------------------------
+
+for (const button of document.querySelectorAll("[data-go]")) {
+  button.addEventListener("click", () => show(button.dataset.go));
+}
+$("btn-resume").addEventListener("click", () => { ui.stayHome = false; show("timing"); });
+$("btn-fullscreen").addEventListener("click", () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+  else document.exitFullscreen();
+});
+$("sim-mode").addEventListener("change", () => act("POST", "/api/sim", { mode: $("sim-mode").value }));
+
+show("home");
+connect();
