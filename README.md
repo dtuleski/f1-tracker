@@ -1,42 +1,123 @@
 # F1 Tracker
 
-An F1-style lap timer for 1:41 scale RC F1 cars. It runs on a MacBook with an
-overhead Arducam OV9281 USB camera. Each car wears a small AprilTag card, and
-the MacBook screen shows F1 start lights, a live timing tower, Final Lap,
-the chequered flag and results.
+**Formula 1 style timing for 1:41 scale RC F1 cars, running on a MacBook with one overhead camera.**
 
-## Status
+I built this to race RC F1 cars at home with my son. A small AprilTag card sits on top of each car, an
+overhead camera watches the start/finish line, and the MacBook screen becomes an F1 timing wall: five
+red start lights, a live timing tower with gaps and purple and green lap times, the FINAL LAP
+banner, the chequered flag and a results screen.
 
-| Unit | What | Status |
-|---|---|---|
-| 1 Race Engine | Race and qualifying rules, start light timing, results files, crash-safe session log | Done |
-| 2 App, UI and Simulation | One-command start, setup screens, timing screen, simulator | Done |
-| 3 Camera and Tags | Camera capture, AprilTag detection, line crossing, tag sheet | Done (needs a real camera test) |
+No Raspberry Pi, no extra screen, no cloud: one MacBook, one USB camera, one command to start.
 
-## Requirements
+> **Status:** the race engine, the app and the simulator are complete and covered by 199 automated
+> tests. The camera pipeline is built and tested on generated images; the first test with the real
+> camera at the track is still to come.
 
-- macOS on Apple Silicon (built for a MacBook Air M1)
-- Python 3.11 or newer
+---
 
-## Start the app
+## Features
 
-```
+**Race weekend**
+- Optional **qualifying**: timed session, fastest lap takes pole, a lap already started when the clock hits zero still counts, and the result becomes the race grid.
+- **F1 start lights**: five reds one second apart, then lights out after a random 0.2 to 3 s hold.
+- **Jump start detection** with a time penalty you choose, applied in the final classification.
+- **Final Lap** banner, **chequered flag**, and every other car finishes at its next crossing, as in F1.
+- **DNF** and **End session** with a confirm step.
+
+**Timing tower**
+- Position, team color, number, driver code, laps, last lap, best lap, gap to leader and interval.
+- Gaps measured at the line, `+1 LAP` for lapped cars.
+- Purple for the fastest lap of the session, green for a personal best.
+- Sized to read from 2 to 4 m on a 13" MacBook screen.
+
+**Lap counting**
+- **Camera**: AprilTag 25h9 tags read in a strip around the start/finish line; each crossing is timed to the moment the tag was on the line (interpolated between frames).
+- **Simulation**: press `1` to `4` to make a car cross, or let simulated cars lap on their own. Handy for trying everything before the camera is mounted.
+- **Hand corrections**: `Shift+1-4` adds a missed lap, `Alt+1-4` removes a double count. Hand-added laps never steal the fastest lap or pole.
+
+**Reliability**
+- Every event is written to disk as it happens. If the app or the Mac stops mid-race, the next start offers to **recover** the laps into a results file.
+- A browser refresh mid-race loses nothing.
+- If the camera drops out, the timing screen warns you and you can keep counting laps by hand.
+- Each finished session is saved as a JSON file.
+
+**Setup**
+- **Garage** for up to 4 cars (number, driver, 3-letter code, team, team color, tag ID).
+- **Camera setup** screen: live image, click two points to place the line, an arrow for the driving direction, measured frame rate and a "seen / not seen" check per car.
+- **Printable tag sheet** at true size in millimetres.
+
+---
+
+## What You Need
+
+| Item | Notes |
+|---|---|
+| MacBook with Apple Silicon | Built on a MacBook Air M1. The timing screen is the MacBook's own display. |
+| Python 3.11 or newer | `python3 --version` |
+| Arducam OV9281 USB global shutter camera (100 fps, mono, M12 lens) | Plugged straight into the MacBook. Global shutter avoids the smearing a normal webcam gives on fast cars. Not needed for simulation. |
+| Overhead mount | A tripod with an arm or a small gantry, looking straight down at the line. |
+| Printed tags | One AprilTag card per car (printed by the app), mounted flat on top of the car. |
+| RC F1 cars | Made for 1:41 scale cars on a 30 to 60 cm wide track. |
+
+---
+
+## Quick Start
+
+```bash
+git clone https://github.com/dtuleski/f1-tracker.git
+cd f1-tracker
 ./run.sh
 ```
 
-The first run creates `.venv/` and installs what's needed. The app then runs
-at `http://127.0.0.1:8000/` (only this MacBook can reach it) and opens the
-browser. Press `Ctrl+C` in the terminal to stop it. Use the **Full screen**
-button on the Home screen for race day.
+The first run creates a virtual environment in `.venv/` and installs the dependencies. The app then
+runs at `http://127.0.0.1:8000/` and opens your browser. Only your Mac can reach it. Press **Full
+screen** on the Home screen, and `Ctrl+C` in the terminal to stop.
 
-## Race day
+> Keep the project out of iCloud-synced folders such as `~/Documents`. When the disk is nearly full,
+> macOS offloads files from those folders and every start becomes slow. A folder like `~/dev` is fine.
 
-1. **Garage**: add each car (number, driver, 3-letter code, team, team color, tag ID 0-34). Up to 4 cars.
-2. **Qualifying** (optional): pick cars and minutes, then **Go to timing screen** and press `Space`.
-3. **Race**: pick cars, laps, jump start penalty and minimum lap time. The grid starts in the last qualifying order; use ▲ ▼ to change it. Then **Go to timing screen** and press `Space` for the lights.
-4. When the session ends, the results screen shows the winner and the file is saved in `data/results/`.
+**Try it without a camera:**
+1. **Garage**: add two cars, for example #4 NOR and #81 PIA (McLaren, tags 0 and 1).
+2. **Race**: pick both cars, 3 laps, **Go to timing screen**.
+3. Press `Space` for the lights, then press `1` and `2` to make the cars cross the line.
 
-### Keyboard on the timing screen
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+    CAM["USB camera"] --> DET["Tag detector"]
+    DET --> LINE["Line crossing detector"]
+    SIM["Simulator"] --> SES["Session service"]
+    LINE --> SES
+    SES --> ENG["Race engine"]
+    ENG --> SES
+    SES --> WEB["Local web server"]
+    WEB --> UI["Browser timing screen"]
+    UI --> WEB
+    SES --> FILES["Results and session log"]
+```
+
+1. The **camera** sends 1280x800 frames. The **tag detector** looks for AprilTags only in a strip around the start/finish line, which keeps each frame to a couple of milliseconds.
+2. The **line crossing detector** follows each tag from frame to frame and reports "car with tag X crossed at time T" once per pass, in the driving direction.
+3. The **simulator** sends the same messages, so the rest of the app can't tell the difference.
+4. The **race engine** keeps a log of every event (lights, crossings, corrections, DNFs) and recalculates the standings from it. A correction is just one more event, so positions, gaps, colors and the chequered flag always stay consistent.
+5. The **web server** pushes the standings to the browser after every event, about 10 times a second during a session.
+
+The race engine uses only the Python standard library and never reads a clock: every event carries its
+time. That makes the rules easy to test, and the same log always gives the same result.
+
+---
+
+## Race Day
+
+1. **Garage**: add each car. Tag IDs are 0 to 34; the Garage suggests a free one.
+2. **Qualifying** (optional): pick cars and minutes, **Go to timing screen**, press `Space`.
+3. **Race**: pick cars, laps, jump start penalty and minimum lap time. The grid starts in the last qualifying order; use ▲ ▼ to change it. **Go to timing screen**, press `Space` for the lights.
+4. When the session ends, the results screen shows the winner, the classification with penalties and the fastest lap. The file is saved in `data/results/`.
+
+### Keyboard on the Timing Screen
 
 | Key | Action |
 |---|---|
@@ -46,61 +127,132 @@ button on the Home screen for race day.
 | `Alt` + `1`-`4` | -1 lap for that car |
 | `1`-`4` | Simulation keyboard mode: that car crosses the line |
 
-DNF and End session are on-screen buttons with a confirm step.
+The slot numbers are shown on the control strip at the bottom, for example `1 NOR`, `2 PIA`.
 
-### Simulation mode
+### The Rules It Follows
 
-On the Home screen, choose:
-- **Keyboard**: keys `1`-`4` make a car cross the line.
-- **Auto**: each car laps on its own every 10-15 s.
+- Cars line up just behind the line. The first crossing after lights out is the start, not a lap. Lap 1 is timed from lights out.
+- A crossing during the start lights is a **jump start**: the car is flagged and gets the penalty once.
+- Crossings closer together than the **minimum lap time** (default 5 s) are ignored, so one pass can't count twice.
+- Positions: more laps first; on equal laps, whoever crossed the line first.
+- The first car to complete the race distance takes the **chequered flag**; every other car finishes at its next crossing, however many laps down.
+- Penalties are applied in the final classification and never move a car past a lap difference.
+- **Qualifying**: the first crossing starts the first timed lap; cars are ranked by best lap; on a tie, whoever set it first is ahead.
 
-### Camera and tags
+The full rule set, with a worked example, is in
+[`aidlc-docs/construction/race-engine/functional-design/business-rules.md`](aidlc-docs/construction/race-engine/functional-design/business-rules.md).
 
-1. **Print the tags**: Garage, then **Print tag sheet** (or open `http://127.0.0.1:8000/tags`). Print at 100% scale and check the black square measures 15 mm. Cut each card on the grey line and fix it flat on top of its car.
-2. **Check the camera** the first time you plug it in:
-   ```
-   PYTHONPATH=src .venv/bin/python -m camera.check 1 10
-   ```
-   (`1` is the camera number, `10` the seconds.) It prints the real resolution, frame rate and detection time, and which tags it sees. Camera 0 is usually the MacBook's built-in camera.
-3. **Camera setup** (Home, then **Camera setup**): pick the camera and press **Open camera**. Click the start and the end of the start/finish line on the image, flip the direction so the red arrow points the way the cars drive, and press **Save line**. Roll each car under the camera: it should show as "seen".
-4. On Home, press **Use camera**. Laps are now counted by the camera. If it stops sending images, the timing screen shows a warning and you can add laps with `Shift`+`1`-`4`.
+---
 
-The camera looks for AprilTag 25h9 tags (IDs 0 to 34) in a strip around the line. Bright, even light keeps the tags sharp on fast cars.
+## Camera and Tags
 
-### If the app stops mid-race
+### 1. Print the tags
+Open **Garage, Print tag sheet** (or `http://127.0.0.1:8000/tags`). Print at **100% scale** (not "fit to
+page") and check that the black square measures 15 mm. Cut each card on the grey line and fix it flat
+on top of its car. Sizes from 10 to 25 mm are available; go bigger if fast passes are missed.
 
-Every event is written to `data/sessions/` as it happens. On the next start,
-the Home screen shows **Recover**, which turns the interrupted session into a
-results file.
+### 2. Check the camera
+The first time you plug it in:
 
-## Run the tests
-
-```
-./test.sh
+```bash
+PYTHONPATH=src .venv/bin/python -m camera.check 1 10
 ```
 
-Property-based tests use a fixed seed by default. To run them with random
-seeds and more examples:
+`1` is the camera number and `10` the number of seconds. It prints the real resolution, video format,
+frame rate and detection time, and the tags it sees. Camera 0 is usually the MacBook's built-in camera.
+
+### 3. Mount it
+The Arducam's lens sees about 70 degrees across, so for the camera to cover the track width:
+
+| Track width at the line | Camera height above the track | Pixels per mm (approx.) |
+|---|---|---|
+| 40 cm | about 29 cm | 3.2 |
+| 60 cm | about 43 cm | 2.1 |
+
+At 2 pixels per mm, a 15 mm tag is about 30 pixels across, which is enough to read. Bright, even light
+helps keep tags sharp on fast cars.
+
+### 4. Place the line
+**Home, Camera setup**: pick the camera and press **Open camera**. Click the start and the end of the
+start/finish line on the image, flip the direction so the red arrow points the way the cars drive, and
+press **Save line**. Roll each car under the camera: it should show as "seen".
+
+### 5. Race with it
+On Home, press **Use camera**. Laps are now counted by the camera.
+
+---
+
+## Your Data
+
+| Path | What |
+|---|---|
+| `data/cars.json` | The garage |
+| `data/settings.json` | Defaults, camera line, last qualifying order |
+| `data/results/` | One JSON file per finished session: settings, every lap, penalties, DNFs, classification |
+| `data/sessions/` | One log per session, written as it runs; used for crash recovery |
+
+`data/` is not tracked by git. Set `F1_TRACKER_DATA=/some/folder` to keep it somewhere else.
+
+---
+
+## Tests
+
+```bash
+./test.sh                          # all 199 tests, about 10 seconds
+HYPOTHESIS_PROFILE=dev ./test.sh   # property-based tests with random seeds and more examples
+```
+
+- **Example-based tests** check every acceptance criterion in the user stories: jump starts, lapped cars, the chequered flag, qualifying at time zero, corrections, recovery and more.
+- **Property-based tests** ([Hypothesis](https://hypothesis.readthedocs.io/)) generate hundreds of random races per test and check rules that must always hold: positions are always 1 to n, lap times add up to race time, a results file reads back exactly, a straight pass across the line counts exactly once, and so on.
+- **Camera tests** render AprilTags into synthetic frames and move them across the line, so no camera is needed.
+
+If a property test fails, the output shows the smallest failing case and a `@reproduce_failure(...)`
+line you can paste above the test to replay it.
+
+---
+
+## Project Layout
 
 ```
-HYPOTHESIS_PROFILE=dev ./test.sh
+src/race_engine/     race and qualifying rules, start light timing, results files, session log
+src/app/             session service, garage and settings, simulator, web server
+src/app/static/      the web page: plain HTML, CSS and JavaScript, no build step
+src/camera/          capture, tag detection, line crossing, tag sheet, camera check tool
+tests/               tests for each part
+aidlc-docs/          requirements, user stories, design, plans and test instructions
+run.sh, test.sh      start the app, run the tests
 ```
 
-If a property test fails, the output shows the smallest failing case and a
-`@reproduce_failure(...)` line you can paste above the test to replay it.
+**Stack**: Python 3.11, [OpenCV](https://opencv.org/) (camera and AprilTag detection),
+[FastAPI](https://fastapi.tiangolo.com/) and Uvicorn (local web server with WebSocket updates),
+pytest and Hypothesis (tests).
 
-## Project layout
+---
 
-```
-src/race_engine/     Unit 1: rules, start light timing, clock, results files, session log
-src/app/             Unit 2: session service, setup store, simulator, web server
-src/app/static/      the web page (HTML, CSS, JavaScript, no build step)
-src/camera/          Unit 3: capture, tag detection, line crossing, tag sheet, camera check tool
-tests/race_engine/   race engine tests
-tests/app/           app tests
-tests/camera/        camera tests (synthetic frames, no camera needed)
-data/                created when the app runs: cars.json, settings.json, results/, sessions/
-aidlc-docs/          requirements, design and plans
-```
+## How It Was Built
 
-Set `F1_TRACKER_DATA=/some/folder` to keep data somewhere else.
+The project was built with an AI assistant following the AI-DLC (AI-Driven Development Life Cycle)
+workflow: requirements and user stories first, then application design, then three units (race engine,
+app, camera), each with its own design, code and tests. Everything is in [`aidlc-docs/`](aidlc-docs/):
+
+- [Requirements](aidlc-docs/inception/requirements/requirements.md) and [user stories](aidlc-docs/inception/user-stories/stories.md)
+- [Application design](aidlc-docs/inception/application-design/application-design.md)
+- [Race engine rules](aidlc-docs/construction/race-engine/functional-design/business-rules.md) and [camera rules](aidlc-docs/construction/camera/functional-design/business-rules.md)
+- [Build and test instructions](aidlc-docs/construction/build-and-test/), including a [race-day checklist](aidlc-docs/construction/build-and-test/e2e-test-instructions.md)
+
+---
+
+## Limitations and Ideas
+
+**Not tested yet**
+- Real camera frame rate on macOS (the target is 100 fps).
+- Reading 15 mm tags on cars at full speed under home lighting.
+
+**Out of scope for now**
+- Sector times (needs more timing points than one camera).
+- A physical LED start light.
+- More than 4 cars.
+- F1 knockout qualifying (Q1, Q2, Q3).
+- A history screen and personal bests across races.
+- Sounds.
+- Windows and Linux (only macOS on Apple Silicon is tested).
