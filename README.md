@@ -196,13 +196,17 @@ race speed, film passes in **Slo-mo** (240 fps) and test the clip:
 The test never adds laps to a session and can't run while a session is running.
 
 ### Identify cars by color (iPhone)
-**Camera setup, Identify cars by: Color** finds the cars by their paint instead of tags: papaya for
-McLaren, red for Red Bull. Color still works when the image is blurred, so it counts faster passes than
-tags on the iPhone. The selected camera and the line stay the same when you switch, so you can go back to
-AprilTags at any time (the Arducam is black-and-white and can only use tags).
+**Camera setup, Identify cars by: Color** finds the cars by their paint instead of tags. Color still
+works when the image is blurred, so it counts faster passes than tags on the iPhone. The selected camera
+and the line stay the same when you switch, so you can go back to AprilTags at any time (the Arducam is
+black-and-white and can only use tags).
 
-- Race at most one car per team: two McLarens look the same.
-- Put the line across the middle of the image, so the whole car is in view when it crosses.
+1. Open the camera and save the line. End the line at the track edges, not on a wall or rail that
+   reflects the cars, and put it across the middle of the image.
+2. Under **Car colors**, put one car alone on the line, keep your hands away and press **Learn** for it.
+   Do the same for each car. Teach again when the light changes.
+3. Cars that look alike to the camera (two McLarens) can't race together by color; the app says so.
+4. Set the **minimum lap time** below your fastest lap (on a small track about 1.5 s).
 - The slow-motion video test uses the same choice, so you can compare both methods on one clip.
 
 ---

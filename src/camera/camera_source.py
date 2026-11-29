@@ -21,7 +21,7 @@ import numpy as np
 from race_engine import Car, Clock, SessionType
 
 from .capture import CameraError, FrameSource, OpenCVCamera
-from .color_id import ColorDetector, ColorSetupError, has_color
+from .color_id import ColorDetector, ColorProfile, ColorSetupError, has_color, learn_profile
 from .detector import TagDetector, to_gray
 from .geometry import Line, line_from_settings, search_box
 from .line_crossing import LineCrossing, LineCrossingDetector, TagDetection
@@ -54,7 +54,7 @@ class CameraSource:
         settings: Callable[[], CameraSettings],
         make_frame_source: Callable[[int], FrameSource] = OpenCVCamera,
         labels: Callable[[], dict[int, str]] = dict,
-        color_cars: Callable[[], Sequence[tuple[int, str]]] = list,
+        color_cars: Callable[[], Sequence[tuple[int, ColorProfile]]] = list,
         preview_interval: float = PREVIEW_INTERVAL_S,
         reopen_interval: float = REOPEN_INTERVAL_S,
         fail_after: float = FAIL_AFTER_S,
@@ -76,6 +76,7 @@ class CameraSource:
         self._detector = TagDetector()
         self._color = ColorDetector(color_cars)
         self._mode_message = ""
+        self._latest: Optional[tuple[np.ndarray, Optional[Line], tuple[int, int, int, int]]] = None
         self._crossings = LineCrossingDetector()
         self._settings = CameraSettings()
         self._line: Optional[Line] = None
@@ -143,6 +144,19 @@ class CameraSource:
             self._line = line_from_settings(settings, *self._size) if self._size else None
             self._crossings.configure(self._line)
 
+    def learn_color(self) -> ColorProfile:
+        """CC-13: learn the colors of the one car on the line in the latest frame."""
+        latest = self._latest
+        if self._state != RUNNING or latest is None:
+            raise ColorSetupError("Open the camera first.")
+        frame, line, box = latest
+        if line is None:
+            raise ColorSetupError("Place and save the start/finish line first.")
+        return learn_profile(frame, box, line)
+
+    def colors_changed(self) -> None:
+        self._color.refresh()
+
     def preview_jpeg(self) -> Optional[bytes]:
         return self._preview
 
@@ -184,6 +198,7 @@ class CameraSource:
             line, margin = self._line, self._settings.roi_margin_px
             color_mode = self._settings.id_mode == "color"
         box = search_box(line, margin, width, height)
+        self._latest = (frame, line, box)
         started = time.perf_counter()
         if color_mode:  # CC-03
             try:

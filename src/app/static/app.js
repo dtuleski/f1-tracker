@@ -437,6 +437,7 @@ async function enterCamera() {
   renderIdHint();
   $("camera-preview").src = `/api/camera/preview.mjpg?t=${Date.now()}`;
   renderCameraLine();
+  loadColors();
   pollCamera();
   cam.timer = setInterval(pollCamera, 1000);
 }
@@ -521,11 +522,31 @@ async function saveCamera(useNewLine = true) {
 function renderIdHint() {
   const color = $("camera-id-mode").value === "color";
   $("camera-id-hint").textContent = color
-    ? "Cars are found by their paint: papaya for McLaren, red for Red Bull. Race at most one car per team, and put the line across the middle of the image."
+    ? "Cars are found by the colors taught under Car colors. Put the line across the middle of the image, ending at the track edges."
     : "Cars are found by the AprilTag on top. Print tags from the Garage.";
 }
 
 $("camera-id-mode").addEventListener("change", () => saveCamera(false));
+
+function renderColors(list) {
+  $("camera-colors").replaceChildren(...(list.length ? list.map((c) => el("li", {}, [
+    el("span", { text: `${c.code}: ` }),
+    el("span", { className: c.learned ? "seen" : "not-seen", text: c.learned ? "learned" : "not learned" }),
+    el("span", { text: c.looks_like.length ? ` (looks like ${c.looks_like.join(", ")}: race only one of them)` : " " }),
+    el("button", {
+      className: "ghost", "data-testid": `camera-learn-${c.code}-button`, text: `Learn ${c.code}`,
+      onclick: async () => {
+        try { renderColors(await api("POST", `/api/camera/colors/${c.car_id}`)); toast(`Learned ${c.code}'s colors.`); }
+        catch (error) { toast(error.message); }
+      },
+    }),
+  ])) : [el("li", { text: "No cars in the garage." })]));
+}
+
+async function loadColors() {
+  const list = await api("GET", "/api/camera/colors").catch(() => null);
+  if (list) renderColors(list);
+}
 
 $("btn-camera-save").addEventListener("click", () => saveCamera(true));
 $("btn-camera-open").addEventListener("click", async () => {

@@ -143,7 +143,7 @@
           <h2>Start/finish line</h2>
           <label class="inline">Identify cars by
             <select id="camera-id-mode" data-testid="camera-id-mode-select">
-              <option value="tag">AprilTag</option><option value="color">Color (McLaren, Red Bull)</option>
+              <option value="tag">AprilTag</option><option value="color">Color (learned per car)</option>
             </select>
           </label>
           <p id="camera-id-hint" class="hint" data-testid="camera-id-hint"></p>
@@ -153,6 +153,11 @@
           </div>
           <label class="inline">Search margin (px) <input id="camera-margin" type="number" min="40" max="400" step="10" data-testid="camera-margin-input"></label>
           <div class="actions"><button id="btn-camera-save" data-testid="camera-save-button">Save line</button></div>
+        </div>
+        <div class="card">
+          <h2>Car colors</h2>
+          <p class="hint">For color mode: put one car alone on the line, keep your hands away, then press Learn. Teach again if the light changes.</p>
+          <ul id="camera-colors" class="plain" data-testid="camera-colors-list"></ul>
         </div>
         <div class="card">
           <h2>Cars seen (last 3 s)</h2>
@@ -194,7 +199,7 @@
           <h2>2. Line</h2>
           <label class="inline">Identify cars by
             <select id="video-id-mode" data-testid="video-id-mode-select">
-              <option value="tag">AprilTag</option><option value="color">Color (McLaren, Red Bull)</option>
+              <option value="tag">AprilTag</option><option value="color">Color (learned per car)</option>
             </select>
           </label>
           <p id="video-line-text" class="hint" data-testid="video-line-text"></p>

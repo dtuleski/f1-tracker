@@ -4,9 +4,9 @@ from color_helpers import H, W, carpet, mclaren, red_bull
 from hypothesis import given
 from hypothesis import strategies as st
 
-from camera.color_id import ColorDetector
+from camera.color_id import ColorDetector, learn_profile
 
-CARS = [(1, "McLaren"), (3, "Red Bull")]
+CARS = [(1, learn_profile(mclaren(carpet(), (640, 360)))), (3, learn_profile(red_bull(carpet(), (640, 360))))]
 
 
 @st.composite

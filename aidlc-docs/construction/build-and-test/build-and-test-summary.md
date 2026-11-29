@@ -9,7 +9,7 @@
 ## Test Execution Summary
 
 ### Unit Tests
-- **Total**: 236 (Race Engine 104, App 63, Camera 69) after the gap change, the slow-motion video test and color mode (2026-11-29)
+- **Total**: 242 (Race Engine 104, App 65, Camera 73) after the gap change, the slow-motion video test and color mode with learned colors (2026-11-29)
 - **Passed**: 199. **Failed**: 0
 - **Repeatability**: 3 runs in a row with the fixed seed, plus 1 run with random seeds, all passed
 - **Coverage**: not measured; every story acceptance criterion has an example test

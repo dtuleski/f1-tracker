@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Optional
 
+from camera.color_id import ColorProfile
 from camera.constants import MAX_TAG_ID
 from camera.settings import CameraSettings
 from race_engine import Car
@@ -130,6 +131,7 @@ class SetupStore:
         _write_json(self.cars_file, {"cars": [car_to_dict(c) for c in remaining]})
         order = [i for i in self.get_last_qualifying_order() if i != car_id]
         self.save_last_qualifying_order(order)
+        self.delete_color_profile(car_id)
 
     # ----- settings -------------------------------------------------------
 
@@ -170,6 +172,31 @@ class SetupStore:
         settings["camera"] = camera.to_dict()
         self._save_settings(settings)
         return camera
+
+    # ----- learned car colors (CC-13) -----------------------------------
+
+    def get_color_profiles(self) -> dict[str, ColorProfile]:
+        """Car id -> learned colors; unreadable entries are skipped."""
+        out = {}
+        for car_id, d in self._settings().get("color_profiles", {}).items():
+            try:
+                out[car_id] = ColorProfile.from_dict(d)
+            except (KeyError, TypeError, ValueError):
+                continue
+        return out
+
+    def save_color_profile(self, car_id: str, profile: ColorProfile) -> None:
+        if self.get_car(car_id) is None:
+            raise SetupError("That car no longer exists.")
+        settings = self._settings()
+        settings.setdefault("color_profiles", {})[car_id] = profile.to_dict()
+        self._save_settings(settings)
+
+    def delete_color_profile(self, car_id: str) -> None:
+        settings = self._settings()
+        if car_id in settings.get("color_profiles", {}):
+            del settings["color_profiles"][car_id]
+            self._save_settings(settings)
 
     def get_last_qualifying_order(self) -> list[str]:
         return list(self._settings().get("last_qualifying_order", []))

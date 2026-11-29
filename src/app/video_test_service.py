@@ -8,7 +8,7 @@ from typing import AsyncIterator, Callable, Optional, Sequence
 
 import cv2
 
-from camera.color_id import TEAM_COLORS, ColorDetector, team_color
+from camera.color_id import ColorDetector, ColorProfile
 from camera.geometry import Line
 from camera.settings import CameraSettings
 from camera.video_test import ALLOWED_SUFFIXES, VideoInfo, VideoTestError, analyze_frames, probe, read_video
@@ -85,7 +85,7 @@ class VideoTestService:
         direction: int,
         tag_size_mm: float,
         id_mode: str = "tag",
-        cars: Sequence[tuple[int, str]] = (),
+        cars: Sequence[tuple[int, ColorProfile]] = (),
     ) -> dict:
         with self._lock:
             if self._path is None or self._info is None:
@@ -97,9 +97,8 @@ class VideoTestService:
         CameraSettings(
             line_start=line_start, line_end=line_end, direction=direction, tag_size_mm=tag_size_mm, id_mode=id_mode
         ).validate()
-        if id_mode == "color" and not any(team_color(team) for _, team in cars):
-            known = ", ".join(TEAM_COLORS)
-            raise VideoTestError(f"Color mode needs a car from a team with a built-in color in the Garage: {known}.")
+        if id_mode == "color" and not cars:
+            raise VideoTestError("Color mode needs learned car colors: teach them in Camera setup, Car colors.")
         info, path = self._info, self._path
         line = Line(line_start[0] * info.width, line_start[1] * info.height,
                     line_end[0] * info.width, line_end[1] * info.height, direction)

@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from camera.capture import CameraError
+from camera.color_id import MAX_PROFILE_SIMILARITY, ColorSetupError, similarity
 from camera.settings import CameraSettings, CameraSettingsError
 from camera.tag_sheet import MAX_SIZE_MM, MIN_SIZE_MM, render_sheet
 from camera.video_test import VideoTestError
@@ -162,6 +163,7 @@ def create_app(
     @app.exception_handler(CameraSettingsError)
     @app.exception_handler(CameraError)
     @app.exception_handler(VideoTestError)
+    @app.exception_handler(ColorSetupError)
     async def rule_error(request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse(status_code=400, content={"error": str(exc)})
 
@@ -315,6 +317,37 @@ def create_app(
             camera.configure(new)  # type: ignore[attr-defined]
         return new.to_dict()
 
+    # ----- learned car colors (CC-13, CC-16) ----------------------------
+
+    def color_summary() -> list[dict]:
+        profiles = store.get_color_profiles()
+        cars = store.list_cars()
+        out = []
+        for car in cars:
+            p = profiles.get(car.id)
+            alike = [
+                o.driver_code for o in cars
+                if o.id != car.id and p is not None and o.id in profiles
+                and similarity(p.hist, profiles[o.id].hist) > MAX_PROFILE_SIMILARITY
+            ]
+            out.append({"car_id": car.id, "code": car.driver_code, "learned": p is not None, "looks_like": alike})
+        return out
+
+    @app.get("/api/camera/colors")
+    async def get_colors() -> list[dict]:
+        return color_summary()
+
+    @app.post("/api/camera/colors/{car_id}")
+    async def learn_colors(car_id: str) -> list[dict]:
+        if store.get_car(car_id) is None:
+            raise SetupError("That car no longer exists.")
+        if service.session_running():
+            raise SessionError("Teach colors between sessions, not during one.")
+        profile = await asyncio.to_thread(require_camera().learn_color)
+        store.save_color_profile(car_id, profile)
+        require_camera().colors_changed()
+        return color_summary()
+
     @app.get("/api/camera/preview.mjpg")
     async def camera_preview(once: bool = False):
         cam = require_camera()
@@ -354,7 +387,8 @@ def create_app(
         if live and not live["over"] and live["status"] != "ready":
             raise VideoTestError("Finish the running session first: the test would slow down live timing.")
         id_mode = body.id_mode or store.get_camera_settings().id_mode
-        cars = [(c.tag_id, c.team) for c in store.list_cars()]
+        profiles = store.get_color_profiles()
+        cars = [(c.tag_id, profiles[c.id]) for c in store.list_cars() if c.id in profiles]
         return video.run(body.line_start, body.line_end, body.direction, body.tag_size_mm, id_mode, cars)
 
     @app.get("/api/video-test/status")

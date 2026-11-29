@@ -148,8 +148,9 @@ class SessionService:
         """CC-08: in color mode the camera must be able to tell the session's cars apart."""
         if source_kind != "camera" or self.store.get_camera_settings().id_mode != "color":
             return
+        profiles = self.store.get_color_profiles()
         try:
-            check_cars((c.driver_code, c.team) for c in cars)
+            check_cars((c.driver_code, profiles.get(c.id)) for c in cars)
         except ColorSetupError as e:
             raise SessionError(str(e)) from e
 

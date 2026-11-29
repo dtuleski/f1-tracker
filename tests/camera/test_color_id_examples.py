@@ -1,17 +1,20 @@
-"""Example-based tests for color identification (CC-03 to CC-08, CC-10)."""
+"""Example-based tests for color identification with learned colors (CC-03 to CC-16)."""
 
 import numpy as np
 import pytest
-from color_helpers import W, carpet, mclaren, red_bull
+from color_helpers import H, W, carpet, mclaren, red_bull
 
 from camera.camera_source import CameraSource
-from camera.color_id import ColorDetector, ColorSetupError, check_cars
+from camera.color_id import ColorDetector, ColorProfile, ColorSetupError, check_cars, learn_profile, similarity
 from camera.geometry import Line
 from camera.settings import CameraSettings, CameraSettingsError
 from camera.video_test import analyze_frames
 from race_engine import FakeClock
 
-CARS = [(1, "McLaren"), (3, "Red Bull")]  # NOR, VER
+LINE = Line(100, 360, 1180, 360, -1)  # left to right across the middle; arrow up
+NOR_PROFILE = learn_profile(mclaren(carpet(), (640, 360)), line=LINE)
+VER_PROFILE = learn_profile(red_bull(carpet(), (640, 360)), line=LINE)
+CARS = [(1, NOR_PROFILE), (3, VER_PROFILE)]
 
 
 def detector(cars=CARS):
@@ -22,53 +25,79 @@ def found(dets):
     return {d.tag_id: d.center for d in dets}
 
 
-def test_each_team_is_found_by_its_color():
+def test_learned_profiles_tell_the_cars_apart():
+    assert sum(NOR_PROFILE.hist) == pytest.approx(1.0) and sum(VER_PROFILE.hist) == pytest.approx(1.0)
+    assert similarity(NOR_PROFILE.hist, NOR_PROFILE.hist) == pytest.approx(1.0)
+    assert similarity(NOR_PROFILE.hist, VER_PROFILE.hist) < 0.5
+    assert 120 < NOR_PROFILE.length < 145  # a 180 px car at 1280 wide is 135 px at 960 wide
+    assert ColorProfile.from_dict(NOR_PROFILE.to_dict()).hist == pytest.approx(NOR_PROFILE.hist, abs=1e-4)
+
+
+def test_learning_needs_a_colored_car_between_the_line_ends():
+    with pytest.raises(ColorSetupError, match="No colored car"):
+        learn_profile(carpet(), line=LINE)
+    with pytest.raises(ColorSetupError, match="No colored car"):
+        learn_profile(mclaren(carpet(), (1250, 360)), line=Line(100, 360, 900, 360))
+    with pytest.raises(ColorSetupError, match="black-and-white"):
+        learn_profile(np.zeros((H, W), np.uint8), line=LINE)
+
+
+def test_each_car_is_found_by_its_learned_colors():
     frame = red_bull(mclaren(carpet(), (400, 360)), (800, 360))
     got = found(detector().detect(frame, 1.0))
     assert set(got) == {1, 3}
-    assert got[1] == pytest.approx((400, 360), abs=25)
-    assert got[3] == pytest.approx((800, 360), abs=40)  # centre of the coloured parts, not of the body
+    assert got[1] == pytest.approx((400, 360), abs=30)
+    assert got[3] == pytest.approx((800, 360), abs=40)
 
 
-def test_empty_track_finds_nothing():
+def test_a_car_is_never_reported_as_two():
+    # Live, the Red Bull's red wing and orange body came out as two cars; parts of one car stay one car.
+    for frame in (red_bull(carpet(), (640, 360)), mclaren(carpet(), (640, 360))):
+        assert len(detector().detect(frame, 1.0)) == 1
+
+
+def test_empty_track_and_unknown_colors_find_nothing():
     assert detector().detect(carpet(), 1.0) == []
+    green = carpet()
+    green[300:420, 600:670] = (40, 200, 40)
+    assert detector().detect(green, 1.0) == []
 
 
-def test_only_cars_in_the_garage_are_reported():
+def test_small_spot_is_ignored():
+    spot = carpet()
+    spot[350:362, 640:652] = (0, 128, 255)  # a papaya speck, far smaller than the car
+    assert detector().detect(spot, 1.0) == []
+
+
+def test_only_learned_cars_are_reported():
     frame = red_bull(mclaren(carpet(), (400, 360)), (800, 360))
-    assert set(found(ColorDetector(lambda: [(1, "McLaren")]).detect(frame, 1.0))) == {1}
-    assert ColorDetector(lambda: [(5, "Ferrari")]).detect(frame, 1.0) == []
-
-
-def test_two_cars_of_one_team_both_get_the_detection():
-    # The session check (CC-08) makes sure only one of them races.
-    frame = mclaren(carpet(), (400, 360))
-    assert set(found(ColorDetector(lambda: [(1, "McLaren"), (2, "McLaren")]).detect(frame, 1.0))) == {1, 2}
+    assert set(found(ColorDetector(lambda: [(1, NOR_PROFILE)]).detect(frame, 1.0))) == {1}
+    assert ColorDetector(lambda: []).detect(frame, 1.0) == []
 
 
 def test_black_and_white_camera_is_refused():
     with pytest.raises(ColorSetupError, match="black-and-white"):
-        detector().detect(np.zeros((720, W), np.uint8), 1.0)
+        detector().detect(np.zeros((H, W), np.uint8), 1.0)
 
 
 def test_reflection_beyond_the_line_ends_is_ignored():
     frame = mclaren(mclaren(carpet(), (400, 360)), (1150, 360))  # second one is "in the window"
     line = Line(100, 360, 700, 360, -1)
-    assert found(detector().detect(frame, 1.0, line=line))[1] == pytest.approx((400, 360), abs=25)
+    got = detector().detect(frame, 1.0, line=line)
+    assert len(got) == 1 and got[0].center == pytest.approx((400, 360), abs=30)
 
 
 def test_search_box_offsets_the_position():
-    frame = mclaren(carpet(), (400, 360))
-    got = found(detector().detect(frame, 1.0, box=(200, 100, 700, 600)))
-    assert got[1] == pytest.approx((400, 360), abs=25)
+    got = found(detector().detect(mclaren(carpet(), (400, 360)), 1.0, box=(200, 100, 700, 600)))
+    assert got[1] == pytest.approx((400, 360), abs=30)
 
 
 def test_check_cars_rules():
-    check_cars([("NOR", "McLaren"), ("VER", "Red Bull")])
-    with pytest.raises(ColorSetupError, match="both McLaren"):
-        check_cars([("NOR", "McLaren"), ("PIA", "McLaren")])
-    with pytest.raises(ColorSetupError, match="no built-in color"):
-        check_cars([("LEC", "Ferrari")])
+    check_cars([("NOR", NOR_PROFILE), ("VER", VER_PROFILE)])
+    with pytest.raises(ColorSetupError, match="Teach NOR's colors"):
+        check_cars([("NOR", None), ("VER", VER_PROFILE)])
+    with pytest.raises(ColorSetupError, match="NOR and PIA look alike"):
+        check_cars([("NOR", NOR_PROFILE), ("PIA", NOR_PROFILE)])
 
 
 def test_settings_keep_the_mode():
@@ -80,21 +109,24 @@ def test_settings_keep_the_mode():
         CameraSettings(id_mode="sound").validate()
 
 
-def pass_frames(fps=24.0, count=40, speed=-900.0):
-    """VER driving up the image through y=360 (arrow up = direction -1 for a left-to-right line)."""
+def pass_frames(fps=24.0, count=16, speed=-900.0):
+    """VER driving up the image through y=360."""
     for k in range(count):
         t = 10 + k / fps
         yield t, red_bull(carpet(), (640, 650 + speed * (t - 10)))
 
 
-LINE = Line(100, 360, 1180, 360, -1)
+def color_camera(clock, cars=CARS):
+    settings = CameraSettings(
+        line_start=(100 / W, 0.5), line_end=(1180 / W, 0.5), direction=-1, roi_margin_px=400, id_mode="color"
+    )
+    cam = CameraSource(clock, settings=lambda: settings, color_cars=lambda: cars)
+    cam.configure(settings)
+    return cam
 
 
 def test_live_camera_counts_a_color_pass():
-    clock = FakeClock(start=0.0)
-    settings = CameraSettings(line_start=(100 / 1280, 0.5), line_end=(1180 / 1280, 0.5), direction=-1, roi_margin_px=400, id_mode="color")
-    cam = CameraSource(clock, settings=lambda: settings, color_cars=lambda: CARS)
-    cam.configure(settings)
+    cam = color_camera(FakeClock(start=0.0))
     events = []
     cam.start(events.append)
     for t, frame in pass_frames():
@@ -106,16 +138,20 @@ def test_live_camera_counts_a_color_pass():
 
 
 def test_live_camera_in_color_mode_explains_a_mono_camera():
-    clock = FakeClock(start=0.0)
-    settings = CameraSettings(id_mode="color")
-    cam = CameraSource(clock, settings=lambda: settings, color_cars=lambda: CARS)
-    cam.configure(settings)
-    cam.process_frame(np.zeros((720, W), np.uint8), 1.0)
+    cam = color_camera(FakeClock(start=0.0))
+    cam.process_frame(np.zeros((H, W), np.uint8), 1.0)
     assert "black-and-white" in cam.camera_status()["mode_message"]
 
 
+def test_learning_from_the_camera_needs_it_open():
+    cam = color_camera(FakeClock(start=0.0))
+    cam.process_frame(mclaren(carpet(), (640, 360)), 1.0)
+    with pytest.raises(ColorSetupError, match="Open the camera"):
+        cam.learn_color()
+
+
 def test_video_test_by_color_counts_and_has_no_tag_size():
-    report = analyze_frames(pass_frames(fps=240, count=200, speed=-900), LINE, 25, detector=detector())
+    report = analyze_frames(pass_frames(fps=240, count=160), LINE, 25, detector=detector())
     assert report["passes_counted"] == 1
     p = report["passes"][0]
     assert p["tag_id"] == 3 and p["read_pct"] == 100

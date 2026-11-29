@@ -1,16 +1,26 @@
-"""Color identification (CC-01 to CC-12): find cars by their paint instead of AprilTags.
+"""Color identification (CC-01 to CC-16): find cars by colors learned from the camera.
 
-Each team with a built-in color has one or more HSV ranges, measured on the
-iPhone slow-motion clip of 2026-11-29 (IMG_3374). A car is a blob of pixels in
-any known team color; it is named after the team whose color makes up enough
-of the blob. Each car found is reported as a TagDetection with that car's tag
-ID, so the line crossing and session code work unchanged.
+Fixed color ranges failed in the live iPhone feed: its color balance changes
+with the light, and there the blurred Red Bull livery fell inside the
+McLaren's orange. So each car's colors are learned in Camera setup, as this
+camera sees them now: a hue profile of the car's colored pixels, its size
+and its length.
+
+In each frame, colored parts close together (less than 0.4 of a car length)
+are one car; it is named after the learned profile it matches best. Each car
+found is reported as a TagDetection with that car's tag ID, so the line
+crossing and session code work unchanged.
+
+Tuned on two recordings of 2026-11-29: the slow-motion clip IMG_3374 (10 of
+10 passes, none extra) and a live iPhone recording with one car at a time
+(6 Red Bull and 5 McLaren passes, none extra).
 """
 
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from itertools import combinations
 from typing import Callable, Iterable, Optional, Sequence
 
 import cv2
@@ -19,73 +29,126 @@ import numpy as np
 from .geometry import Line
 from .line_crossing import TagDetection
 
-HsvRange = tuple[tuple[int, int, int], tuple[int, int, int]]
-
-
-@dataclass(frozen=True)
-class TeamColor:
-    name: str
-    ranges: tuple[HsvRange, ...]
-    min_share: float  # part of the blob's colored pixels that must be this color
-
-
-# OpenCV HSV: H 0-180, S and V 0-255.
-TEAM_COLORS: dict[str, TeamColor] = {
-    # Papaya orange. Carpet shadows share the hue but have S about 100 and V under 61.
-    "McLaren": TeamColor("papaya", (((5, 150, 120), (20, 255, 255)),), 0.7),
-    # The navy is almost black on camera (V under 30), so the red on the car identifies it.
-    "Red Bull": TeamColor("red", (((165, 100, 90), (180, 255, 255)), ((0, 100, 90), (3, 255, 255))), 0.4),
-}
-
-WORK_WIDTH = 960  # frames are scaled to this width before searching (CC-05)
-DILATE_PX = 31  # joins the colored parts of one car into one blob; 31 found all 10 passes on IMG_3374 with no extra (15 and 25 split a McLaren nose off as a red "car")
-MIN_BLOB_AREA = 800  # at WORK_WIDTH, after joining
-MIN_COLOR_PIXELS = 150  # at WORK_WIDTH
+WORK_WIDTH = 960  # frames are scaled to this width first, so sizes don't depend on the resolution (CC-05)
+S_MIN, V_MIN = 90, 70  # colored: carpet, shadows and the dark navy fall below this
+HUE_BINS = 30  # 6 hue steps (12 degrees) per bin
+PART_JOIN_PX = 15  # joins specks into parts
+LEARN_JOIN_PX = 61  # while learning the car stands still: join it into one piece
+MIN_PART_PIXELS = 30
+GROUP_FACTOR = 0.4  # parts closer than this many car lengths are one car (0.5 merged nose-to-tail cars)
+MIN_SIMILARITY = 0.5  # a car must match its profile at least this well (histogram intersection 0-1)
+MIN_SIZE = 0.2  # and have at least this part of the learned colored pixels (blur and edges lose some)
+MAX_PROFILE_SIMILARITY = 0.7  # two cars more alike than this can't be told apart (CC-08)
 CARS_REFRESH_S = 1.0
 
 
 class ColorSetupError(ValueError):
-    """The cars can't be told apart by color. The message is shown to the user."""
+    """Color mode can't be used like this. The message is shown to the user."""
 
 
-def team_color(team: str) -> Optional[TeamColor]:
-    return TEAM_COLORS.get(team.strip())
+@dataclass(frozen=True)
+class ColorProfile:
+    hist: tuple[float, ...]  # share of colored pixels per hue bin, sums to 1
+    pixels: int  # colored pixels of the car at WORK_WIDTH
+    length: float  # car length in pixels at WORK_WIDTH
 
+    def to_dict(self) -> dict:
+        return {"hist": [round(v, 5) for v in self.hist], "pixels": self.pixels, "length": round(self.length, 1)}
 
-def check_cars(cars: Iterable[tuple[str, str]]) -> None:
-    """CC-08: every car (code, team) needs a built-in color, and no two may share one."""
-    by_color: dict[str, str] = {}
-    for code, team in cars:
-        color = team_color(team)
-        if color is None:
-            known = ", ".join(TEAM_COLORS)
-            raise ColorSetupError(f"{code} ({team}) has no built-in color. Color mode works with: {known}.")
-        if color.name in by_color:
-            raise ColorSetupError(
-                f"{by_color[color.name]} and {code} are both {team}, so color can't tell them apart. "
-                "Race one of them, or use AprilTags."
-            )
-        by_color[color.name] = code
+    @staticmethod
+    def from_dict(d: dict) -> "ColorProfile":
+        hist = tuple(float(v) for v in d["hist"])
+        if len(hist) != HUE_BINS:
+            raise ValueError("unknown color profile format")
+        return ColorProfile(hist, int(d["pixels"]), float(d["length"]))
 
 
 def has_color(frame: np.ndarray) -> bool:
     return frame.ndim == 3 and frame.shape[2] == 3
 
 
-class ColorDetector:
-    """Finds cars by color in a BGR frame (CC-03 to CC-07)."""
+def similarity(a: Sequence[float], b: Sequence[float]) -> float:
+    """Histogram intersection: 1 for the same colors, 0 for no colors in common."""
+    return float(np.minimum(np.asarray(a), np.asarray(b)).sum())
 
-    def __init__(self, cars: Callable[[], Sequence[tuple[int, str]]], now: Callable[[], float] = time.monotonic) -> None:
+
+def _hist(hues: np.ndarray) -> np.ndarray:
+    counts = np.bincount((hues.astype(np.int32) * HUE_BINS) // 180, minlength=HUE_BINS)[:HUE_BINS].astype(float)
+    return counts / max(1.0, counts.sum())
+
+
+def _prepare(frame: np.ndarray, box: Optional[tuple[int, int, int, int]]):
+    if not has_color(frame):
+        raise ColorSetupError("This camera sends black-and-white images, so color mode can't work. Use AprilTags.")
+    x0, y0, x1, y1 = box if box is not None else (0, 0, frame.shape[1], frame.shape[0])
+    image = frame[y0:y1, x0:x1]
+    scale = min(1.0, WORK_WIDTH / frame.shape[1])
+    if image.size == 0:
+        return None
+    small = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1.0 else image
+    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+    mask = ((hsv[..., 1] >= S_MIN) & (hsv[..., 2] >= V_MIN)).astype(np.uint8) * 255
+    return hsv, mask, scale, x0, y0
+
+
+def _kernel(px: int) -> np.ndarray:
+    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (px, px))
+
+
+def learn_profile(frame: np.ndarray, box: Optional[tuple[int, int, int, int]] = None, line: Optional[Line] = None) -> ColorProfile:
+    """CC-13: the largest colored piece between the line ends is the car being learned."""
+    prepared = _prepare(frame, box)
+    if prepared is None:
+        raise ColorSetupError("No camera image to learn from.")
+    hsv, mask, scale, x0, y0 = prepared
+    count, labels, stats, centers = cv2.connectedComponentsWithStats(cv2.dilate(mask, _kernel(LEARN_JOIN_PX)))
+    candidates = [
+        j for j in range(1, count)
+        if line is None or line.within_extent(x0 + centers[j][0] / scale, y0 + centers[j][1] / scale, 0.0)
+    ]
+    if not candidates:
+        raise ColorSetupError("No colored car between the line ends. Put the car on the line, in good light, and try again.")
+    j = max(candidates, key=lambda k: stats[k, cv2.CC_STAT_AREA])
+    inside = (labels == j) & (mask > 0)
+    pixels = int(inside.sum())
+    if pixels < 10 * MIN_PART_PIXELS:
+        raise ColorSetupError("The car looks too small or too dull. Move it under the camera, add light, and try again.")
+    ys, xs = np.nonzero(inside)
+    length = float(max(np.percentile(xs, 98) - np.percentile(xs, 2), np.percentile(ys, 98) - np.percentile(ys, 2)))
+    return ColorProfile(tuple(_hist(hsv[..., 0][inside]).tolist()), pixels, max(length, 1.0))
+
+
+def check_cars(cars: Iterable[tuple[str, Optional[ColorProfile]]]) -> None:
+    """CC-08: every car needs learned colors, and no two may look alike."""
+    cars = list(cars)
+    for code, profile in cars:
+        if profile is None:
+            raise ColorSetupError(f"Teach {code}'s colors in Camera setup first (Car colors, Learn {code}).")
+    for (a, pa), (b, pb) in combinations(cars, 2):
+        if similarity(pa.hist, pb.hist) > MAX_PROFILE_SIMILARITY:  # type: ignore[union-attr]
+            raise ColorSetupError(
+                f"{a} and {b} look alike to the camera, so color can't tell them apart. "
+                "Race one of them, or use AprilTags."
+            )
+
+
+class ColorDetector:
+    """Finds the learned cars in a BGR frame (CC-03, CC-06, CC-07, CC-14, CC-15)."""
+
+    def __init__(self, cars: Callable[[], Sequence[tuple[int, ColorProfile]]], now: Callable[[], float] = time.monotonic) -> None:
         self._cars_provider = cars
         self._now = now
-        self._cars: list[tuple[int, TeamColor]] = []
+        self._cars: list[tuple[int, ColorProfile]] = []
         self._cars_at = float("-inf")
-        self._kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (DILATE_PX, DILATE_PX))
 
-    def _known_cars(self) -> list[tuple[int, TeamColor]]:
+    def refresh(self) -> None:
+        """Read the learned colors again on the next frame (after teaching a car)."""
+        self._cars_at = float("-inf")
+
+    def _known_cars(self) -> list[tuple[int, ColorProfile]]:
         now = self._now()
         if now - self._cars_at >= CARS_REFRESH_S:
-            self._cars = [(tag, c) for tag, team in self._cars_provider() if (c := team_color(team)) is not None]
+            self._cars = list(self._cars_provider())
             self._cars_at = now
         return self._cars
 
@@ -96,62 +159,59 @@ class ColorDetector:
         box: Optional[tuple[int, int, int, int]] = None,
         line: Optional[Line] = None,
     ) -> list[TagDetection]:
-        """Cars found in ``box``; with a line, only between its two ends (CC-07: a window or a
-        shiny wall beside the track can reflect a car's colors, and that copy must not count)."""
-        if not has_color(frame):
-            raise ColorSetupError("This camera sends black-and-white images, so color mode can't work. Use AprilTags.")
+        """Cars found in ``box``; with a line, only between its two ends (a window or a shiny
+        rail beside the track can reflect a car's colors, and that copy must not count)."""
+        prepared = _prepare(frame, box)
         cars = self._known_cars()
-        if not cars:
+        if prepared is None or not cars:
             return []
-        x0, y0 = 0, 0
-        image = frame
-        if box is not None:
-            x0, y0, x1, y1 = box
-            image = frame[y0:y1, x0:x1]
-        if image.size == 0:
-            return []
-        scale = min(1.0, WORK_WIDTH / frame.shape[1])
-        small = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1.0 else image
-        hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
-
-        colors = {c.name: c for _, c in cars}
-        masks = {name: self._mask(hsv, c.ranges) for name, c in colors.items()}
-        union = np.zeros(hsv.shape[:2], np.uint8)
-        for m in masks.values():
-            union |= m
-        count, labels, stats, centers = cv2.connectedComponentsWithStats(cv2.dilate(union, self._kernel))
-
-        best: dict[str, tuple[int, float, float]] = {}  # color -> (area, x, y), largest blob per color
+        hsv, mask, scale, x0, y0 = prepared
+        count, labels, _, _ = cv2.connectedComponentsWithStats(cv2.dilate(mask, _kernel(PART_JOIN_PX)))
+        parts = []  # (pixel mask, colored pixel count, centre)
         for j in range(1, count):
-            area = int(stats[j, cv2.CC_STAT_AREA])
-            if area < MIN_BLOB_AREA:
+            inside = (labels == j) & (mask > 0)
+            n = int(inside.sum())
+            if n < MIN_PART_PIXELS:
                 continue
-            inside = labels == j
-            counts = {name: int(np.count_nonzero(m[inside])) for name, m in masks.items()}
-            total = sum(counts.values())
-            if total < MIN_COLOR_PIXELS:
-                continue
-            shares = {name: n / total for name, n in counts.items()}
-            qualified = [name for name, share in shares.items() if share >= colors[name].min_share]
-            if not qualified:
-                continue  # mixed colors: not sure which car (CC-06)
-            name = max(qualified, key=shares.get)
-            x, y = x0 + centers[j][0] / scale, y0 + centers[j][1] / scale
+            ys, xs = np.nonzero(inside)
+            parts.append((inside, n, (float(xs.mean()), float(ys.mean()))))
+
+        # Parts closer than GROUP_FACTOR car lengths belong to one car (CC-14).
+        reach = GROUP_FACTOR * min(p.length for _, p in cars)
+        group = list(range(len(parts)))
+
+        def root(i: int) -> int:
+            while group[i] != i:
+                group[i] = group[group[i]]
+                i = group[i]
+            return i
+
+        for a, b in combinations(range(len(parts)), 2):
+            (ax, ay), (bx, by) = parts[a][2], parts[b][2]
+            if (ax - bx) ** 2 + (ay - by) ** 2 <= reach**2:
+                group[root(a)] = root(b)
+        members: dict[int, list[int]] = {}
+        for i in range(len(parts)):
+            members.setdefault(root(i), []).append(i)
+
+        best: dict[int, tuple[int, float, float]] = {}  # tag -> (pixels, x, y), the largest match per car
+        for idx in members.values():
+            inside = np.zeros(mask.shape, bool)
+            for i in idx:
+                inside |= parts[i][0]
+            n = int(inside.sum())
+            ys, xs = np.nonzero(inside)
+            x, y = x0 + float(xs.mean()) / scale, y0 + float(ys.mean()) / scale
             if line is not None and not line.within_extent(x, y, 0.0):
                 continue
-            if name not in best or area > best[name][0]:
-                best[name] = (area, x, y)
-
-        found = []
-        for tag_id, color in cars:
-            if color.name in best:
-                _, x, y = best[color.name]
-                found.append(TagDetection(tag_id=tag_id, center=(float(x), float(y)), corners=(), frame_time=frame_time))
-        return found
-
-    @staticmethod
-    def _mask(hsv: np.ndarray, ranges: tuple[HsvRange, ...]) -> np.ndarray:
-        out = np.zeros(hsv.shape[:2], np.uint8)
-        for lo, hi in ranges:
-            out |= cv2.inRange(hsv, np.array(lo, np.uint8), np.array(hi, np.uint8))
-        return out
+            hist = _hist(hsv[..., 0][inside])
+            scores = [(similarity(hist, p.hist), tag, p) for tag, p in cars]
+            score, tag, profile = max(scores, key=lambda s: s[0])
+            if score < MIN_SIMILARITY or n < MIN_SIZE * profile.pixels:
+                continue  # not like any learned car, or a small spot (CC-15)
+            if tag not in best or n > best[tag][0]:
+                best[tag] = (n, x, y)
+        return [
+            TagDetection(tag_id=tag, center=(x, y), corners=(), frame_time=frame_time)
+            for tag, (_, x, y) in sorted(best.items())
+        ]

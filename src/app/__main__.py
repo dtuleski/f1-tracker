@@ -43,7 +43,9 @@ def build_app(config: AppConfig):
         clock,
         settings=store.get_camera_settings,
         labels=lambda: {c.tag_id: f"#{c.number} {c.driver_code}" for c in store.list_cars()},
-        color_cars=lambda: [(c.tag_id, c.team) for c in store.list_cars()],
+        color_cars=lambda: [
+            (c.tag_id, p) for c in store.list_cars() if (p := store.get_color_profiles().get(c.id)) is not None
+        ],
     )
     service = SessionService(store, results, config.sessions_dir, clock, simulator, sources={"camera": camera})
     return create_app(service, store, results)

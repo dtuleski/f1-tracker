@@ -30,8 +30,10 @@ Start with `./run.sh`, press **Full screen**.
 
 ## Part D: Color Mode (iPhone)
 - [ ] **Switch**: Camera setup, Identify cars by: Color. The camera number and the line stay the same; the preview turns color.
-- [ ] **Seen**: hold NOR and VER under the camera: each shows "seen" with a green circle on the car.
-- [ ] **Same team refused**: set up qualifying with NOR and PIA using the camera: the app says both are McLaren.
+- [ ] **Teach**: Car colors, put NOR alone on the line, Learn NOR; same for VER. Both show "learned".
+- [ ] **Seen**: hold NOR and VER under the camera: each shows "seen" with one green circle on the car (never two).
+- [ ] **Look-alikes refused**: teach PIA too; Car colors says PIA looks like NOR, and qualifying with NOR and PIA using the camera is refused.
+- [ ] **One car alone**: drive VER alone 5 laps: only VER gets laps. Then NOR alone.
 - [ ] **Laps**: qualifying with NOR and VER, drive slow, medium and full speed passes; count what is counted.
 - [ ] **Back to tags**: switch to AprilTag between sessions: tags are used again; switching during a session is refused.
 

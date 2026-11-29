@@ -10,42 +10,59 @@ be read. Color keeps working when the image is blurred.
 |---|---|
 | Cars | Only VER (Red Bull) and NOR (McLaren) |
 | Camera | The iPhone (the Arducam OV9281 is black-and-white, so it can only use tags) |
-| Colors | Built-in ranges per team, from the cars' own paint, no stickers |
+| Colors | First built-in ranges per team; after the first live race, learned per car (approved "yes") |
 | Setting | A toggle AprilTag / Color, keeping the selected camera, so tags can still be tested on the Arducam |
+
+## Change after the first live race (2026-11-29)
+Built-in ranges from the slow-motion clip failed in the live iPhone feed: the camera's color balance
+differs, the McLaren's orange moved from H 5-20 to H 1-10, and the blurred Red Bull livery fell inside
+it. The Red Bull's red wing and its orange body became two cars, so every Red Bull pass also counted a
+McLaren pass 0.1 s later, and a red spot by the wall counted as a Red Bull. A recording with one car at
+a time (/tmp/rec/live.mp4, 4496 frames) showed this. The user approved learning each car's colors.
 
 ## Requirements
 - **CC-01** Camera setting "Identify cars by": AprilTag (default) or Color. Saved with the camera settings.
 - **CC-02** Changing it keeps the selected camera, the line, the direction and the search margin.
 - **CC-03** In Color mode the live camera finds cars by color in the search box; everything after that (line crossing, sessions, laps) is unchanged.
-- **CC-04** Built-in colors: McLaren papaya; Red Bull red (its navy is almost black on camera).
-- **CC-05** Frames are scaled to 960 px wide before the color search, so the thresholds don't depend on the camera's resolution.
-- **CC-06** A blob whose colors are too mixed to name is skipped for that frame.
-- **CC-07** In Color mode only blobs between the two ends of the line count (a window beside the track reflected the McLaren; without this the reflection was counted as a Red Bull).
-- **CC-08** In Color mode with the camera as source, a session can't be set up with a car whose team has no built-in color, or with two cars of the same team. The message says why.
-- **CC-09** The mode can't be changed while a session is set up or running.
-- **CC-10** The slow-motion video test uses the same setting (and can switch it); in Color mode tag size and speed are not shown.
-- **CC-11** A black-and-white camera in Color mode shows a message instead of finding nothing silently.
+- **CC-05** Frames are scaled to 960 px wide first, so sizes don't depend on the camera's resolution.
+- **CC-06** A group of colors that matches no learned car well enough is ignored.
+- **CC-07** Only cars between the two ends of the line count (reflections in a window or on a rail beside the track).
+- **CC-08** In Color mode with the camera as source, a session can't be set up with a car whose colors weren't taught, or with two cars that look alike. The message says why.
+- **CC-09** The mode can't be changed, and colors can't be taught, while a session is set up or running.
+- **CC-10** The slow-motion video test uses the same setting and the learned colors; in Color mode tag size and speed are not shown.
+- **CC-11** A black-and-white camera in Color mode shows a message.
 - **CC-12** The preview in Color mode is in color, with a green circle on each car found.
+- **CC-13** Camera setup, Car colors: "Learn <code>" for each car takes the latest frame and stores that car's colors (hue profile, colored pixels, length) as the camera sees them now. The car must be alone on the line.
+- **CC-14** Colored parts closer than 0.4 car lengths are one car, so one car is never reported as two.
+- **CC-15** A group smaller than 0.2 of the learned car is ignored (spots, reflections).
+- **CC-16** Car colors shows which cars look alike to the camera. Deleting a car deletes its colors.
 
 ## Rules
-| Rule | Value | Where it comes from |
+| Rule | Value | Why |
 |---|---|---|
-| Papaya (McLaren) | H 5-20, S 150-255, V 120-255 | McLaren paint; carpet shadows share the hue but have S about 100, V under 61 |
-| Red (Red Bull) | H 165-180 or 0-3, S 100-255, V 90-255 | Red Bull wings and stripes |
-| Name a blob | papaya share at least 0.7, or red share at least 0.4 (of papaya + red pixels) | The Red Bull also has orange and yellow parts |
-| Join parts of a car | dilate 31 px at 960 wide | 15 and 25 px split the McLaren nose off as a red "car"; 31 found all 10 passes with no extra |
-| Smallest car | blob 800 px, 150 colored px, at 960 wide | |
-| Position | centre of the blob (the colored parts of the car) | Crossing is about 0.2-0.5 s after the nose; the same for every lap of a car |
+| Colored pixel | S at least 90, V at least 70 | Carpet, shadows and the navy fall below; an empty track has about 15 such pixels |
+| Hue profile | 30 bins of 6 hue steps, shares summing to 1 | |
+| Learning | the largest colored piece between the line ends, parts joined over 61 px | the car stands still; a tan object beside the track was larger but outside the line |
+| Car length | the longer side of the colored pixels' 2-98% spread | |
+| One car | parts within 0.4 x the shortest learned car length | 0.5 merged NOR and VER nose to tail on the slow-motion clip |
+| Match | histogram intersection at least 0.5 with the best profile | |
+| Size | at least 0.2 x the learned colored pixels | blur and the frame edge lose pixels; real cars were at least 0.22 (5th percentile) |
+| Alike | profiles more than 0.7 similar can't race together | NOR and VER learned live: 0.3 |
+| Position | centre of the car's colored pixels | crossing a little after the nose; the same for every lap of a car |
 
 Each car found is reported as a detection with that car's tag ID, so `LineCrossingDetector` and the
-session code need no change. With two cars of one team in the Garage, both get the detection; CC-08
-makes sure only one of them is in the session.
+session code need no change.
 
-## Result on IMG_3374
-| Method | Laps counted | Extra (false) |
-|---|---|---|
-| AprilTag | 5 | 0 |
-| Color (final rules) | 10 | 0 |
+## Results
+| Recording | Method | Counted | Extra (false) |
+|---|---|---|---|
+| IMG_3374, slow motion, 240 fps | AprilTag | 5 | 0 |
+| IMG_3374 | Built-in ranges (first version) | 10 | 0 |
+| IMG_3374 | Learned colors | 10 of 10 | 0 |
+| Live iPhone, 30 fps, one car at a time | Built-in ranges | 6 VER, 5 NOR | 7 NOR copies of VER, plus VER at the wall |
+| Live iPhone | Learned colors | 6 VER, 5 NOR | 0 |
 
-## Not tested yet
-Live iPhone at 24 fps (blur about 12 cm per frame at 3 m/s), other rooms and lighting.
+## Limits
+- Teach again when the light changes a lot (day to evening, lamps on or off).
+- Two cars nose to tail closer than about 0.4 car lengths merge into one for those frames.
+- End the line at the track edges, not on a rail or wall that reflects the cars.
