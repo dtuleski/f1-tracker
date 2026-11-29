@@ -97,6 +97,7 @@ class CameraSettingsIn(BaseModel):
     direction: Literal[1, -1] = 1
     roi_margin_px: int = 150
     tag_size_mm: float = 15.0
+    id_mode: Optional[Literal["tag", "color"]] = None  # None keeps the saved choice
 
 
 class VideoRunIn(BaseModel):
@@ -104,6 +105,7 @@ class VideoRunIn(BaseModel):
     line_end: Optional[tuple[float, float]] = None
     direction: Literal[1, -1] = 1
     tag_size_mm: float = 25.0
+    id_mode: Optional[Literal["tag", "color"]] = None  # None uses the camera setting
 
 
 TAG_PAGE = """<!doctype html>
@@ -296,13 +298,17 @@ def create_app(
     @app.put("/api/camera/settings")
     async def save_camera_settings(body: CameraSettingsIn) -> dict:
         current = store.get_camera_settings()
+        id_mode = body.id_mode or current.id_mode
+        if id_mode != current.id_mode and service.session_running():
+            raise SessionError("Change how cars are identified between sessions, not during one.")
         new = CameraSettings(
-            device_index=current.device_index,
+            device_index=current.device_index,  # the camera choice is kept (CC-02)
             line_start=body.line_start,
             line_end=body.line_end,
             direction=body.direction,
             roi_margin_px=body.roi_margin_px,
             tag_size_mm=body.tag_size_mm,
+            id_mode=id_mode,
         )
         store.save_camera_settings(new)
         if camera is not None:
@@ -347,7 +353,9 @@ def create_app(
         live = service.state()["session"]
         if live and not live["over"] and live["status"] != "ready":
             raise VideoTestError("Finish the running session first: the test would slow down live timing.")
-        return video.run(body.line_start, body.line_end, body.direction, body.tag_size_mm)
+        id_mode = body.id_mode or store.get_camera_settings().id_mode
+        cars = [(c.tag_id, c.team) for c in store.list_cars()]
+        return video.run(body.line_start, body.line_end, body.direction, body.tag_size_mm, id_mode, cars)
 
     @app.get("/api/video-test/status")
     async def video_status() -> dict:

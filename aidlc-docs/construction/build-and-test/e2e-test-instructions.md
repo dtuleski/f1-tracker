@@ -28,6 +28,13 @@ Start with `./run.sh`, press **Full screen**.
 - [ ] **Counts**: passes counted match the passes filmed in the arrow's direction. Note the fastest read speed and the frames read at full speed.
 - [ ] **No laps**: during and after the test, no laps appear in any session.
 
+## Part D: Color Mode (iPhone)
+- [ ] **Switch**: Camera setup, Identify cars by: Color. The camera number and the line stay the same; the preview turns color.
+- [ ] **Seen**: hold NOR and VER under the camera: each shows "seen" with a green circle on the car.
+- [ ] **Same team refused**: set up qualifying with NOR and PIA using the camera: the app says both are McLaren.
+- [ ] **Laps**: qualifying with NOR and VER, drive slow, medium and full speed passes; count what is counted.
+- [ ] **Back to tags**: switch to AprilTag between sessions: tags are used again; switching during a session is refused.
+
 ## Part B: First Camera Test at the Track (when the Arducam arrives)
 
 - [ ] **Tags**: print the tag sheet at 100%; the black square measures 15 mm. Mount a card flat on top of each car.

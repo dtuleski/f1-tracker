@@ -30,6 +30,8 @@ from race_engine import (
 from race_engine.clock import Clock
 from race_engine.session_log import SessionLog, find_unfinished, read_log, recover
 
+from camera.color_id import ColorSetupError, check_cars
+
 from .crossing_source import CrossingSource
 from .setup_store import SetupStore
 from .snapshot_view import session_view
@@ -142,6 +144,15 @@ class SessionService:
             raise SessionError("Some picked cars are no longer in the garage.")
         return [garage[i] for i in car_ids]
 
+    def _check_identification(self, cars: list[Car], source_kind: str) -> None:
+        """CC-08: in color mode the camera must be able to tell the session's cars apart."""
+        if source_kind != "camera" or self.store.get_camera_settings().id_mode != "color":
+            return
+        try:
+            check_cars((c.driver_code, c.team) for c in cars)
+        except ColorSetupError as e:
+            raise SessionError(str(e)) from e
+
     def _open(self, engine: RaceEngine, session_type: SessionType) -> dict[str, Any]:
         wall = self.clock.wall_time()
         session_id = f"{wall.strftime('%Y-%m-%d_%H-%M-%S')}_{session_type.value}"
@@ -170,6 +181,7 @@ class SessionService:
     ) -> dict[str, Any]:
         self._require_no_running_session()
         cars = self._cars(car_ids)
+        self._check_identification(cars, self.source.kind)
         settings = RaceSettings(
             car_ids=tuple(car_ids),
             grid_order=tuple(grid_order),
@@ -186,6 +198,7 @@ class SessionService:
     def create_qualifying(self, car_ids: list[str], minutes: float, min_lap_time_s: float) -> dict[str, Any]:
         self._require_no_running_session()
         cars = self._cars(car_ids)
+        self._check_identification(cars, self.source.kind)
         settings = QualifyingSettings(car_ids=tuple(car_ids), duration_s=minutes * 60, min_lap_time_s=min_lap_time_s)
         try:
             engine = RaceEngine.new_qualifying(settings, cars)

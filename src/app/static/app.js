@@ -432,7 +432,9 @@ async function enterCamera() {
   if (cam.settings) {
     $("camera-device").value = String(cam.settings.device_index);
     $("camera-margin").value = cam.settings.roi_margin_px;
+    $("camera-id-mode").value = cam.settings.id_mode || "tag";
   }
+  renderIdHint();
   $("camera-preview").src = `/api/camera/preview.mjpg?t=${Date.now()}`;
   renderCameraLine();
   pollCamera();
@@ -462,6 +464,8 @@ async function pollCamera() {
     s.width ? `Image: ${s.width}x${s.height} ${s.fourcc || ""}` : "",
     `Frame rate: ${s.fps_measured} fps`,
     s.processing_ms !== null ? `Detection: ${s.processing_ms} ms per frame` : "",
+    `Identifying cars by: ${s.id_mode === "color" ? "color" : "AprilTag"}`,
+    s.mode_message || "",
     s.has_line ? "" : "No line yet: tags are searched in the whole image and no laps are counted.",
   ].filter(Boolean);
   $("camera-status").replaceChildren(...lines.map((t) => el("div", { text: t })));
@@ -495,19 +499,33 @@ $("btn-camera-direction").addEventListener("click", () => {
 });
 
 async function saveCamera(useNewLine = true) {
-  const s = cam.settings || { direction: 1, roi_margin_px: 150, tag_size_mm: 15 };
+  const s = cam.settings || { direction: 1, roi_margin_px: 150, tag_size_mm: 15, id_mode: "tag" };
   const line = useNewLine && cam.pending.length === 2 ? cam.pending : [s.line_start, s.line_end];
   if (useNewLine && cam.pending.length === 1) { toast("Click the end of the line first."); return; }
   const body = {
     line_start: line[0], line_end: line[1], direction: s.direction,
     roi_margin_px: Number($("camera-margin").value), tag_size_mm: s.tag_size_mm,
+    id_mode: $("camera-id-mode").value,
   };
   try {
     cam.settings = await api("PUT", "/api/camera/settings", body);
     cam.pending = [];
     renderCameraLine();
-  } catch (error) { toast(error.message); }
+  } catch (error) {
+    toast(error.message);
+    if (cam.settings) $("camera-id-mode").value = cam.settings.id_mode || "tag";
+  }
+  renderIdHint();
 }
+
+function renderIdHint() {
+  const color = $("camera-id-mode").value === "color";
+  $("camera-id-hint").textContent = color
+    ? "Cars are found by their paint: papaya for McLaren, red for Red Bull. Race at most one car per team, and put the line across the middle of the image."
+    : "Cars are found by the AprilTag on top. Print tags from the Garage.";
+}
+
+$("camera-id-mode").addEventListener("change", () => saveCamera(false));
 
 $("btn-camera-save").addEventListener("click", () => saveCamera(true));
 $("btn-camera-open").addEventListener("click", async () => {
@@ -518,12 +536,37 @@ $("btn-camera-open").addEventListener("click", async () => {
 $("btn-camera-close").addEventListener("click", async () => { await act("POST", "/api/camera/close"); leaveCamera(); enterCamera(); });
 // ----- slow-motion video test (VT-01 to VT-10) ---------------------------------
 
-const vid = { timer: null, status: null, line: [], direction: 1, cars: [] };
+const vid = { timer: null, status: null, line: [], direction: 1, cars: [], settings: null };
 
 async function enterVideo() {
   vid.cars = await api("GET", "/api/cars").catch(() => []);
+  vid.settings = await api("GET", "/api/camera/settings").catch(() => null);
+  $("video-id-mode").value = (vid.settings && vid.settings.id_mode) || "tag";
+  renderVideoMode();
   await pollVideo();
 }
+
+function renderVideoMode() {
+  $("video-tag-size-label").classList.toggle("hidden", $("video-id-mode").value === "color");
+}
+
+$("video-id-mode").addEventListener("change", async () => {
+  // Same setting as Camera setup (CC-10), so the choice is saved for the live camera too.
+  const s = vid.settings;
+  const mode = $("video-id-mode").value;
+  renderVideoMode();
+  if (!s) return;
+  try {
+    vid.settings = await api("PUT", "/api/camera/settings", {
+      line_start: s.line_start, line_end: s.line_end, direction: s.direction,
+      roi_margin_px: s.roi_margin_px, tag_size_mm: s.tag_size_mm, id_mode: mode,
+    });
+  } catch (error) {
+    toast(error.message);
+    $("video-id-mode").value = s.id_mode || "tag";
+    renderVideoMode();
+  }
+});
 
 function leaveVideo() {
   clearInterval(vid.timer);
@@ -587,7 +630,7 @@ function renderVideo() {
     const pct = s.frames_total ? Math.min(100, Math.round((100 * s.frames_done) / s.frames_total)) : 0;
     progress = `Testing: frame ${s.frames_done} of ${s.frames_total || "?"} (${pct}%)`;
   } else if (s.state === "error") progress = s.message;
-  else if (s.state === "done") progress = `Done: ${s.report.frames_processed} frames tested.`;
+  else if (s.state === "done") progress = `Done: ${s.report.frames_processed} frames tested by ${s.id_mode === "color" ? "color" : "AprilTag"}.`;
   $("video-progress").textContent = progress;
   $("btn-video-run").disabled = !v || s.state === "running";
   const r = s.state === "done" ? s.report : null;
@@ -663,7 +706,7 @@ $("btn-video-run").addEventListener("click", async () => {
   if (vid.line.length !== 2) { toast("Click the start and the end of the line on the image first."); return; }
   const data = await act("POST", "/api/video-test/run", {
     line_start: vid.line[0], line_end: vid.line[1], direction: vid.direction,
-    tag_size_mm: Number($("video-tag-size").value),
+    tag_size_mm: Number($("video-tag-size").value), id_mode: $("video-id-mode").value,
   });
   if (data) await pollVideo();
 });

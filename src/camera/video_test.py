@@ -16,6 +16,7 @@ from typing import Callable, Iterable, Iterator, Optional
 import cv2
 import numpy as np
 
+from .color_id import ColorDetector
 from .detector import TagDetector, to_gray
 from .geometry import Line
 from .line_crossing import MAX_GAP_S, LineCrossingDetector, TagDetection
@@ -202,10 +203,11 @@ def analyze_frames(
     tag_size_mm: float,
     progress: Optional[Callable[[int], None]] = None,
     should_stop: Callable[[], bool] = lambda: False,
-    detector: Optional[TagDetector] = None,
+    detector: "Optional[TagDetector | ColorDetector]" = None,
 ) -> dict:
-    """Run every frame through the live detection code and report the passes (VR-01, VR-02)."""
+    """Run every frame through the live detection code and report the passes (VR-01, VR-02, CC-10)."""
     detector = detector or TagDetector()
+    by_color = isinstance(detector, ColorDetector)
     crossings = LineCrossingDetector(line)
     tracker = PassTracker(tag_size_mm)
     count = 0
@@ -213,7 +215,10 @@ def analyze_frames(
     for index, (t, frame) in enumerate(frames):
         if should_stop():
             break
-        detections = detector.detect(to_gray(frame), t)
+        if by_color:
+            detections = detector.detect(frame, t, line=line)
+        else:
+            detections = detector.detect(to_gray(frame), t)
         found = crossings.update(detections)
         tracker.update(index, detections, [(c.event.tag_id, c.event.time) for c in found])
         tags_read.update(d.tag_id for d in detections)

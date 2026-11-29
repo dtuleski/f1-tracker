@@ -8,6 +8,7 @@ from typing import Any, Optional
 Point = tuple[float, float]
 
 MIN_LINE_FRACTION = 0.05
+ID_MODES = ("tag", "color")  # how cars are identified (CC-01)
 
 
 class CameraSettingsError(ValueError):
@@ -22,6 +23,7 @@ class CameraSettings:
     direction: int = 1
     roi_margin_px: int = 150
     tag_size_mm: float = 15.0
+    id_mode: str = "tag"
 
     @property
     def has_line(self) -> bool:
@@ -36,6 +38,8 @@ class CameraSettings:
             raise CameraSettingsError("Search margin must be between 40 and 400 pixels.")
         if not (10 <= self.tag_size_mm <= 25):
             raise CameraSettingsError("Tag size must be between 10 and 25 mm.")
+        if self.id_mode not in ID_MODES:
+            raise CameraSettingsError("Identify cars by AprilTag or by color.")
         if (self.line_start is None) != (self.line_end is None):
             raise CameraSettingsError("Set both ends of the line.")
         if self.has_line:
@@ -55,6 +59,7 @@ class CameraSettings:
             "direction": self.direction,
             "roi_margin_px": self.roi_margin_px,
             "tag_size_mm": self.tag_size_mm,
+            "id_mode": self.id_mode,
         }
 
     @staticmethod
@@ -72,4 +77,5 @@ class CameraSettings:
             direction=int(d.get("direction", 1)),
             roi_margin_px=int(d.get("roi_margin_px", 150)),
             tag_size_mm=float(d.get("tag_size_mm", 15.0)),
+            id_mode=str(d.get("id_mode", "tag")),
         )

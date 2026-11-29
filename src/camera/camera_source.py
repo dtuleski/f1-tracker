@@ -21,6 +21,7 @@ import numpy as np
 from race_engine import Car, Clock, SessionType
 
 from .capture import CameraError, FrameSource, OpenCVCamera
+from .color_id import ColorDetector, ColorSetupError, has_color
 from .detector import TagDetector, to_gray
 from .geometry import Line, line_from_settings, search_box
 from .line_crossing import LineCrossing, LineCrossingDetector, TagDetection
@@ -53,6 +54,7 @@ class CameraSource:
         settings: Callable[[], CameraSettings],
         make_frame_source: Callable[[int], FrameSource] = OpenCVCamera,
         labels: Callable[[], dict[int, str]] = dict,
+        color_cars: Callable[[], Sequence[tuple[int, str]]] = list,
         preview_interval: float = PREVIEW_INTERVAL_S,
         reopen_interval: float = REOPEN_INTERVAL_S,
         fail_after: float = FAIL_AFTER_S,
@@ -72,6 +74,8 @@ class CameraSource:
         self._loop: Optional[asyncio.AbstractEventLoop] = None
 
         self._detector = TagDetector()
+        self._color = ColorDetector(color_cars)
+        self._mode_message = ""
         self._crossings = LineCrossingDetector()
         self._settings = CameraSettings()
         self._line: Optional[Line] = None
@@ -163,6 +167,8 @@ class CameraSource:
             "seen_tags": sorted(seen),
             "last_pass_frames": {str(k): v for k, v in last_pass.items()},
             "has_line": self._line is not None,
+            "id_mode": self._settings.id_mode,
+            "mode_message": self._mode_message,
         }
 
     # ----- processing (also called directly by tests) --------------------
@@ -176,9 +182,18 @@ class CameraSource:
                 self._line = line_from_settings(self._settings, width, height)
                 self._crossings.configure(self._line)
             line, margin = self._line, self._settings.roi_margin_px
+            color_mode = self._settings.id_mode == "color"
         box = search_box(line, margin, width, height)
         started = time.perf_counter()
-        detections = self._detector.detect(gray, frame_time, box)
+        if color_mode:  # CC-03
+            try:
+                detections = self._color.detect(frame, frame_time, box, line)
+                self._mode_message = ""
+            except ColorSetupError as e:
+                detections, self._mode_message = [], str(e)
+        else:
+            detections = self._detector.detect(gray, frame_time, box)
+            self._mode_message = ""
         with self._lock:
             crossings = self._crossings.update(detections)
             elapsed_ms = (time.perf_counter() - started) * 1000
@@ -198,7 +213,8 @@ class CameraSource:
             self._emit(c)
         if frame_time - self._last_preview >= self._preview_interval:
             self._last_preview = frame_time
-            self._preview = self._render_preview(gray, line, box, detections)
+            base = frame if color_mode and has_color(frame) else gray
+            self._preview = self._render_preview(base, line, box, detections)
         return crossings
 
     def _emit(self, crossing: LineCrossing) -> None:
@@ -210,8 +226,8 @@ class CameraSource:
         else:
             handler(crossing.event)
 
-    def _render_preview(self, gray, line, box, detections) -> bytes:
-        image = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+    def _render_preview(self, base, line, box, detections) -> bytes:
+        image = base.copy() if has_color(base) else cv2.cvtColor(base, cv2.COLOR_GRAY2BGR)
         labels = self._labels()
         x0, y0, x1, y1 = box
         cv2.rectangle(image, (x0, y0), (x1 - 1, y1 - 1), (80, 80, 80), 1)
@@ -222,8 +238,11 @@ class CameraSource:
             mx, my = (line.ax + line.bx) / 2, (line.ay + line.by) / 2
             cv2.arrowedLine(image, (int(mx), int(my)), (int(mx + nx * 60), int(my + ny * 60)), (0, 0, 255), 2, tipLength=0.3)
         for d in detections:
-            pts = np.array(d.corners, dtype=np.int32).reshape(-1, 1, 2)
-            cv2.polylines(image, [pts], True, (0, 255, 0), 2)
+            if d.corners:
+                pts = np.array(d.corners, dtype=np.int32).reshape(-1, 1, 2)
+                cv2.polylines(image, [pts], True, (0, 255, 0), 2)
+            else:  # found by color: mark the centre of the car
+                cv2.circle(image, (int(d.center[0]), int(d.center[1])), 14, (0, 255, 0), 3)
             text = labels.get(d.tag_id, f"tag {d.tag_id}")
             cv2.putText(image, text, (int(d.center[0]) + 12, int(d.center[1]) - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
         ok, jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 70])

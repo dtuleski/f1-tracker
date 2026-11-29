@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
-from typing import AsyncIterator, Callable, Optional
+from typing import AsyncIterator, Callable, Optional, Sequence
 
 import cv2
 
+from camera.color_id import TEAM_COLORS, ColorDetector, team_color
 from camera.geometry import Line
 from camera.settings import CameraSettings
 from camera.video_test import ALLOWED_SUFFIXES, VideoInfo, VideoTestError, analyze_frames, probe, read_video
@@ -31,6 +32,7 @@ class VideoTestService:
         self._report: Optional[dict] = None
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
+        self._mode = "tag"
 
     # ----- upload (VT-02, VT-03, VT-10) --------------------------------
 
@@ -76,7 +78,15 @@ class VideoTestService:
 
     # ----- run (VT-05, VT-06, VR-01) ------------------------------------
 
-    def run(self, line_start: tuple[float, float], line_end: tuple[float, float], direction: int, tag_size_mm: float) -> dict:
+    def run(
+        self,
+        line_start: Optional[tuple[float, float]],
+        line_end: Optional[tuple[float, float]],
+        direction: int,
+        tag_size_mm: float,
+        id_mode: str = "tag",
+        cars: Sequence[tuple[int, str]] = (),
+    ) -> dict:
         with self._lock:
             if self._path is None or self._info is None:
                 raise VideoTestError("Choose a video first.")
@@ -84,25 +94,32 @@ class VideoTestService:
                 raise VideoTestError("The test is already running.")
         if line_start is None or line_end is None:
             raise VideoTestError("Click the start and the end of the line on the image first.")
-        CameraSettings(line_start=line_start, line_end=line_end, direction=direction, tag_size_mm=tag_size_mm).validate()
+        CameraSettings(
+            line_start=line_start, line_end=line_end, direction=direction, tag_size_mm=tag_size_mm, id_mode=id_mode
+        ).validate()
+        if id_mode == "color" and not any(team_color(team) for _, team in cars):
+            known = ", ".join(TEAM_COLORS)
+            raise VideoTestError(f"Color mode needs a car from a team with a built-in color in the Garage: {known}.")
         info, path = self._info, self._path
         line = Line(line_start[0] * info.width, line_start[1] * info.height,
                     line_end[0] * info.width, line_end[1] * info.height, direction)
         self._stop = threading.Event()
         with self._lock:
             self._state, self._message, self._report, self._done = RUNNING, "", None, 0
+            self._mode = id_mode
+        detector = ColorDetector(lambda: list(cars)) if id_mode == "color" else None
         self._thread = threading.Thread(
-            target=self._work, args=(path, info, line, tag_size_mm, self._stop), name="video-test", daemon=True
+            target=self._work, args=(path, info, line, tag_size_mm, detector, self._stop), name="video-test", daemon=True
         )
         self._thread.start()
         return self.status()
 
-    def _work(self, path: Path, info: VideoInfo, line: Line, tag_size_mm: float, stop: threading.Event) -> None:
+    def _work(self, path: Path, info: VideoInfo, line: Line, tag_size_mm: float, detector, stop: threading.Event) -> None:
         def progress(count: int) -> None:
             self._done = count
 
         try:
-            report = analyze_frames(read_video(path, info.fps), line, tag_size_mm, progress, stop.is_set)
+            report = analyze_frames(read_video(path, info.fps), line, tag_size_mm, progress, stop.is_set, detector)
         except Exception as e:  # show the problem instead of a stuck progress bar
             with self._lock:
                 if not stop.is_set():
@@ -140,4 +157,5 @@ class VideoTestService:
                 "frames_done": self._done,
                 "frames_total": total,
                 "report": self._report,
+                "id_mode": self._mode,
             }
