@@ -26,7 +26,7 @@ Decisions: camera-functional-design-plan.md (defaults under blanket approval).
 - **CR-22 Hysteresis**: a tag is on the NEGATIVE side when its distance is at most -3 px and on the POSITIVE side when at least +3 px. Between -3 and +3 its side doesn't change.
 - **CR-23 Crossing**: a crossing is reported when a tag's side changes from NEGATIVE to POSITIVE, once per change.
 - **CR-24 Time**: the crossing time is interpolated between the last detection at or before the line (d1 of 0 or less, time t1) and the first detection after it (d2 above 0, time t2), where the distance is zero: t = t1 + (t2 - t1) x (-d1) / (d2 - d1).
-- **CR-25 Gap**: if a tag hasn't been seen for more than 0.5 s, its side is reset to UNKNOWN; the next detection sets the side without reporting a crossing.
+- **CR-25 Gap**: if a tag hasn't been seen for more than 1.5 s (raised from 0.5 s after the iPhone test, where small tags went unread for up to 1 s mid-pass), its side is reset to UNKNOWN; the next detection sets the side without reporting a crossing.
 - **CR-26 Reverse**: POSITIVE to NEGATIVE changes the side without reporting.
 - **CR-27 Duplicates in a frame**: if the same tag ID is found twice in one frame, the detection closest to the tag's last position is used (or the first, if there is none).
 - **CR-28 Unknown tags**: crossings are reported for any valid tag ID; the Session Service records tags that don't belong to a car (Unit 2).

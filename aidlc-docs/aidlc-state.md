@@ -60,4 +60,4 @@
 - **Lifecycle Phase**: CONSTRUCTION
 - **Current Stage**: Build and Test complete
 - **Next Stage**: Operations (placeholder); manual e2e checks; first camera test
-- **Status**: All automated tests pass (199); awaiting user review of decisions made under blanket approval
+- **Status**: All automated tests pass (199); blanket-approval decisions confirmed by user; MIT license added

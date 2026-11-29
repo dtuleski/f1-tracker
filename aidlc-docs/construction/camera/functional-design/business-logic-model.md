@@ -17,7 +17,7 @@ One background thread reads a frame, detects tags and updates the line crossing 
 UNKNOWN --d <= -3--> NEGATIVE --d >= +3--> POSITIVE (report crossing)
 UNKNOWN --d >= +3--> POSITIVE (no report)
 POSITIVE --d <= -3--> NEGATIVE (no report)
-any --not seen for 0.5 s--> UNKNOWN
+any --not seen for 1.5 s--> UNKNOWN
 -3 < d < +3: side unchanged
 ```
 

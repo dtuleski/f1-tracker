@@ -46,7 +46,15 @@ def test_reverse_direction_is_not_a_crossing():
 
 def test_gap_resets_track():
     d = LineCrossingDetector(LINE)
-    assert run(d, [[det(3, 600, 380, 10.0)], [det(3, 600, 420, 10.6)]]) == []
+    assert run(d, [[det(3, 600, 380, 10.0)], [det(3, 600, 420, 11.6)]]) == []
+
+
+def test_unread_for_one_second_mid_pass_still_counts():
+    # Seen on the iPhone at 24 fps: a small tag went unread for up to 1 s while moving.
+    d = LineCrossingDetector(LINE)
+    out = run(d, [[det(3, 600, 380, 10.0)], [det(3, 600, 420, 11.0)]])
+    assert len(out) == 1
+    assert out[0].event.time == pytest.approx(10.5)
 
 
 def test_outside_segment_is_ignored():

@@ -17,7 +17,7 @@ from race_engine import CrossingEvent, Origin
 from .geometry import Line
 
 BAND_PX = 3.0
-MAX_GAP_S = 0.5
+MAX_GAP_S = 1.5  # tags on small or blurred images can go unread for a second mid-pass
 
 
 class Side(str, Enum):
