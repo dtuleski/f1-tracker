@@ -154,7 +154,56 @@
           <p id="camera-unknown" class="hint" data-testid="camera-unknown-tags"></p>
           <p><a href="/tags" target="_blank" data-testid="camera-tag-sheet-link">Print tag sheet</a></p>
         </div>
+        <div class="card">
+          <h2>Slow-motion video test</h2>
+          <p class="hint">Film passes with the iPhone in Slo-mo and check how well the tags are read at speed.</p>
+          <div class="actions"><button data-go="video" class="ghost" data-testid="camera-video-test-button">Test a slow-motion video</button></div>
+        </div>
       </div>
+    </div>
+  </section>
+  <!-- Slow-motion video test -->
+  <section id="screen-video" class="screen hidden" data-testid="video-screen">
+    <header class="topbar">
+      <button data-go="camera" class="ghost" data-testid="video-back-button">‹ Camera setup</button>
+      <h1>Slow-motion video test</h1>
+    </header>
+    <div class="camera-layout">
+      <div class="camera-view">
+        <div class="video-frame">
+          <img id="video-image" alt="First frame of the video" data-testid="video-frame-image">
+          <svg id="video-overlay" class="video-overlay" data-testid="video-line-overlay"></svg>
+        </div>
+        <p id="video-click-hint" class="hint">Choose a video, then click the start of the line on the image, then the end.</p>
+      </div>
+      <div class="camera-side">
+        <div class="card">
+          <h2>1. Video</h2>
+          <p class="hint">On the iPhone, film a few passes in <b>Slo-mo</b> from above the line, then AirDrop the video to this Mac.</p>
+          <input id="video-file" type="file" accept=".mov,.mp4,.m4v,video/*" data-testid="video-file-input">
+          <div id="video-info" class="status-lines" data-testid="video-info"></div>
+          <p id="video-warning" class="hint warn-text hidden" data-testid="video-warning"></p>
+        </div>
+        <div class="card">
+          <h2>2. Line</h2>
+          <p id="video-line-text" class="hint" data-testid="video-line-text"></p>
+          <div class="actions"><button id="btn-video-direction" class="ghost" data-testid="video-direction-button">Flip direction</button></div>
+          <label class="inline">Tag size (mm) <input id="video-tag-size" type="number" min="10" max="25" step="1" value="25" data-testid="video-tag-size-input"></label>
+        </div>
+        <div class="card">
+          <h2>3. Test</h2>
+          <div class="actions"><button id="btn-video-run" data-testid="video-run-button">Run test</button></div>
+          <div id="video-progress" class="status-lines" data-testid="video-progress"></div>
+        </div>
+      </div>
+    </div>
+    <div id="video-report" class="hidden" data-testid="video-report">
+      <h2 id="video-summary" data-testid="video-summary"></h2>
+      <table class="list">
+        <thead><tr><th>Car</th><th>At (s)</th><th>Counted</th><th>Frames read</th><th>Longest miss</th><th>Tag size</th><th>Fastest read</th></tr></thead>
+        <tbody id="video-rows" data-testid="video-report-table"></tbody>
+      </table>
+      <p class="hint">Frames read: frames the tag was read in, out of the frames the pass lasted. Longest miss: most frames in a row without a read. Fastest read: the highest speed at which the tag was still read.</p>
     </div>
   </section>
 

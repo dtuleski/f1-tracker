@@ -121,6 +121,7 @@ function applyState(state) {
 
 function show(name) {
   if (ui.screen === "camera" && name !== "camera") leaveCamera();
+  if (ui.screen === "video" && name !== "video") leaveVideo();
   ui.screen = name;
   for (const screen of document.querySelectorAll(".screen")) screen.classList.add("hidden");
   $(`screen-${name}`).classList.remove("hidden");
@@ -128,6 +129,7 @@ function show(name) {
   if (name === "qualifying" || name === "race") loadSetup(name);
   if (name === "home") loadResults();
   if (name === "camera") enterCamera();
+  if (name === "video") enterVideo();
   render();
 }
 
@@ -514,6 +516,158 @@ $("btn-camera-open").addEventListener("click", async () => {
   pollCamera();
 });
 $("btn-camera-close").addEventListener("click", async () => { await act("POST", "/api/camera/close"); leaveCamera(); enterCamera(); });
+// ----- slow-motion video test (VT-01 to VT-10) ---------------------------------
+
+const vid = { timer: null, status: null, line: [], direction: 1, cars: [] };
+
+async function enterVideo() {
+  vid.cars = await api("GET", "/api/cars").catch(() => []);
+  await pollVideo();
+}
+
+function leaveVideo() {
+  clearInterval(vid.timer);
+  vid.timer = null;
+}
+
+function renderVideoLine() {
+  const fmt = (p) => `(${Math.round(p[0] * 100)}%, ${Math.round(p[1] * 100)}%)`;
+  let text = "No line yet. Click the start of the line on the image, then the end.";
+  if (vid.line.length === 1) text = `Start ${fmt(vid.line[0])}. Now click the end.`;
+  if (vid.line.length === 2) text = `Line ${fmt(vid.line[0])} to ${fmt(vid.line[1])}. The red arrow points where the cars go.`;
+  $("video-line-text").textContent = text;
+  const img = $("video-image");
+  const svg = $("video-overlay");
+  const w = img.clientWidth, h = img.clientHeight;
+  svg.setAttribute("viewBox", `0 0 ${w || 1} ${h || 1}`);
+  const ns = "http://www.w3.org/2000/svg";
+  const shape = (tag, attrs) => {
+    const node = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    return node;
+  };
+  const parts = [];
+  const pts = vid.line.map((p) => [p[0] * w, p[1] * h]);
+  for (const [x, y] of pts) parts.push(shape("circle", { cx: x, cy: y, r: 5, fill: "#e10600" }));
+  if (pts.length === 2) {
+    const [[ax, ay], [bx, by]] = pts;
+    parts.push(shape("line", { x1: ax, y1: ay, x2: bx, y2: by, stroke: "#e10600", "stroke-width": 3 }));
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const nx = (-(by - ay) / len) * vid.direction, ny = ((bx - ax) / len) * vid.direction;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2, tipX = mx + nx * 50, tipY = my + ny * 50;
+    parts.push(shape("line", { x1: mx, y1: my, x2: tipX, y2: tipY, stroke: "#e10600", "stroke-width": 3 }));
+    const ux = -nx, uy = -ny, px = -uy, py = ux;
+    parts.push(shape("polygon", {
+      points: `${tipX},${tipY} ${tipX + ux * 14 + px * 8},${tipY + uy * 14 + py * 8} ${tipX + ux * 14 - px * 8},${tipY + uy * 14 - py * 8}`,
+      fill: "#e10600",
+    }));
+  }
+  svg.replaceChildren(...parts);
+}
+
+function carName(tagId) {
+  const car = vid.cars.find((c) => c.tag_id === tagId);
+  return car ? `#${car.number} ${car.driver_code}` : `tag ${tagId}`;
+}
+
+function renderVideo() {
+  const s = vid.status;
+  if (!s) return;
+  const v = s.video;
+  $("video-info").replaceChildren(...(v ? [
+    `File: ${s.file}`,
+    `Image: ${v.width}x${v.height}`,
+    `Frame rate: ${v.fps} fps${v.slow_motion ? " (slow motion)" : ""}`,
+    `Length: ${v.duration_s} s, ${v.frames} frames`,
+  ] : ["No video yet."]).map((t) => el("div", { text: t })));
+  $("video-warning").textContent = v ? v.warning : "";
+  $("video-warning").classList.toggle("hidden", !(v && v.warning));
+  let progress = "";
+  if (s.state === "running") {
+    const pct = s.frames_total ? Math.min(100, Math.round((100 * s.frames_done) / s.frames_total)) : 0;
+    progress = `Testing: frame ${s.frames_done} of ${s.frames_total || "?"} (${pct}%)`;
+  } else if (s.state === "error") progress = s.message;
+  else if (s.state === "done") progress = `Done: ${s.report.frames_processed} frames tested.`;
+  $("video-progress").textContent = progress;
+  $("btn-video-run").disabled = !v || s.state === "running";
+  const r = s.state === "done" ? s.report : null;
+  $("video-report").classList.toggle("hidden", !r);
+  if (!r) return;
+  $("video-summary").textContent = r.passes.length
+    ? `${r.passes_counted} of ${r.passes.length} passes counted`
+    : "No tags were read in this video.";
+  $("video-rows").replaceChildren(...r.passes.map((p) => el("tr", {}, [
+    el("td", { text: carName(p.tag_id) }),
+    el("td", { text: `${p.start_s.toFixed(2)} to ${p.end_s.toFixed(2)}` }),
+    el("td", { className: p.counted ? "seen" : "not-seen", text: p.counted ? "yes" : "no" }),
+    el("td", { text: `${p.frames_read} of ${p.frames_spanned} (${p.read_pct}%)` }),
+    el("td", { text: `${p.longest_gap_frames} frames` }),
+    el("td", { text: p.tag_px === null ? "" : `${p.tag_px} px` }),
+    el("td", { text: p.fastest_read_m_s === null ? "" : `${p.fastest_read_m_s} m/s` }),
+  ])));
+}
+
+async function pollVideo() {
+  const s = await api("GET", "/api/video-test/status").catch(() => null);
+  if (!s) return;
+  const hadVideo = vid.status && vid.status.video;
+  vid.status = s;
+  if (s.video && (!hadVideo || !$("video-image").getAttribute("src"))) {
+    $("video-image").src = `/api/video-test/frame.jpg?t=${Date.now()}`;
+  }
+  if (!s.video) $("video-image").removeAttribute("src");
+  renderVideo();
+  renderVideoLine();
+  if (s.state === "running" && !vid.timer) vid.timer = setInterval(pollVideo, 500);
+  if (s.state !== "running" && vid.timer) { clearInterval(vid.timer); vid.timer = null; }
+}
+
+$("video-file").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  $("video-progress").textContent = `Copying ${file.name} (${Math.round(file.size / 1e6)} MB) ...`;
+  $("btn-video-run").disabled = true;
+  try {
+    const response = await fetch(`/api/video-test/upload?name=${encodeURIComponent(file.name)}`, {
+      method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Upload failed (${response.status})`);
+    vid.status = null;
+    vid.line = [];
+    $("video-image").removeAttribute("src");
+  } catch (error) {
+    toast(error.message);
+  }
+  event.target.value = "";
+  await pollVideo();
+});
+
+$("video-image").addEventListener("load", renderVideoLine);
+window.addEventListener("resize", () => { if (ui.screen === "video") renderVideoLine(); });
+
+$("video-image").addEventListener("click", (event) => {
+  if (!(vid.status && vid.status.video)) return;
+  const img = event.currentTarget;
+  const point = [event.offsetX / img.clientWidth, event.offsetY / img.clientHeight];
+  vid.line = vid.line.length >= 2 ? [point] : vid.line.concat([point]);
+  renderVideoLine();
+});
+
+$("btn-video-direction").addEventListener("click", () => {
+  vid.direction = -vid.direction;
+  renderVideoLine();
+});
+
+$("btn-video-run").addEventListener("click", async () => {
+  if (vid.line.length !== 2) { toast("Click the start and the end of the line on the image first."); return; }
+  const data = await act("POST", "/api/video-test/run", {
+    line_start: vid.line[0], line_end: vid.line[1], direction: vid.direction,
+    tag_size_mm: Number($("video-tag-size").value),
+  });
+  if (data) await pollVideo();
+});
+
 $("btn-source-sim").addEventListener("click", () => act("POST", "/api/source", { kind: "sim" }));
 $("btn-source-camera").addEventListener("click", () => act("POST", "/api/source", { kind: "camera" }));
 

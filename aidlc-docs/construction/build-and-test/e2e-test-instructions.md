@@ -20,6 +20,14 @@ Start with `./run.sh`, press **Full screen**.
 - [ ] **Crash recovery**: mid-race, stop the app with `Ctrl+C` and start it again. Home shows "Recover"; pressing it saves a results file.
 - [ ] **Auto mode**: on Home choose Auto, run a race: cars lap every 10 to 15 s on their own.
 
+## Part C: Slow-Motion Video Test (iPhone)
+- [ ] **Film**: iPhone above the line, Slo-mo, 5 passes at slow, medium and full speed.
+- [ ] **Send**: AirDrop to the Mac; the app shows about 240 fps and no warning (if it warns, resend with Options, All Photos Data).
+- [ ] **Line**: on the first frame click both ends of the line; the arrow points the way the cars go.
+- [ ] **Run**: progress counts up; the report lists one row per pass with the right car.
+- [ ] **Counts**: passes counted match the passes filmed in the arrow's direction. Note the fastest read speed and the frames read at full speed.
+- [ ] **No laps**: during and after the test, no laps appear in any session.
+
 ## Part B: First Camera Test at the Track (when the Arducam arrives)
 
 - [ ] **Tags**: print the tag sheet at 100%; the black square measures 15 mm. Mount a card flat on top of each car.

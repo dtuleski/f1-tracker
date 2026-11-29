@@ -20,11 +20,13 @@ from pydantic import BaseModel, Field
 from camera.capture import CameraError
 from camera.settings import CameraSettings, CameraSettingsError
 from camera.tag_sheet import MAX_SIZE_MM, MIN_SIZE_MM, render_sheet
+from camera.video_test import VideoTestError
 from race_engine import Car, EngineError, ResultsStore, ValidationError
 from race_engine.serialization import car_to_dict
 
 from .session_service import SessionError, SessionService
 from .setup_store import Defaults, SetupError, SetupStore
+from .video_test_service import VideoTestService
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -97,6 +99,13 @@ class CameraSettingsIn(BaseModel):
     tag_size_mm: float = 15.0
 
 
+class VideoRunIn(BaseModel):
+    line_start: Optional[tuple[float, float]] = None
+    line_end: Optional[tuple[float, float]] = None
+    direction: Literal[1, -1] = 1
+    tag_size_mm: float = 25.0
+
+
 TAG_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>F1 Tracker tags</title>
 <style>
@@ -116,14 +125,18 @@ TAG_PAGE = """<!doctype html>
 </body></html>"""
 
 
-def create_app(service: SessionService, store: SetupStore, results: ResultsStore) -> FastAPI:
+def create_app(
+    service: SessionService, store: SetupStore, results: ResultsStore, video: Optional[VideoTestService] = None
+) -> FastAPI:
     camera = service.sources.get("camera")
+    video = video or VideoTestService(store.data_dir / "video-test")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if camera is not None:
             camera.attach_loop(asyncio.get_running_loop())  # type: ignore[attr-defined]
         yield
+        video.close()
         service.shutdown()
         if camera is not None:
             camera.close()  # type: ignore[attr-defined]
@@ -137,6 +150,7 @@ def create_app(service: SessionService, store: SetupStore, results: ResultsStore
     @app.exception_handler(ValidationError)
     @app.exception_handler(CameraSettingsError)
     @app.exception_handler(CameraError)
+    @app.exception_handler(VideoTestError)
     async def rule_error(request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse(status_code=400, content={"error": str(exc)})
 
@@ -305,6 +319,30 @@ def create_app(service: SessionService, store: SetupStore, results: ResultsStore
                 await asyncio.sleep(0.1)
 
         return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame")
+
+    # ----- slow-motion video test (VT-01 to VT-10) -----------------------
+
+    @app.post("/api/video-test/upload")
+    async def video_upload(request: Request, name: str = "video.mov") -> dict:
+        return await video.receive(name, request.stream(), asyncio.to_thread)
+
+    @app.get("/api/video-test/frame.jpg")
+    async def video_frame():
+        jpeg = video.first_frame_jpeg()
+        if not jpeg:
+            return JSONResponse(status_code=404, content={"error": "Choose a video first."})
+        return Response(content=jpeg, media_type="image/jpeg")
+
+    @app.post("/api/video-test/run")
+    async def video_run(body: VideoRunIn) -> dict:
+        live = service.state()["session"]
+        if live and not live["over"] and live["status"] != "ready":
+            raise VideoTestError("Finish the running session first: the test would slow down live timing.")
+        return video.run(body.line_start, body.line_end, body.direction, body.tag_size_mm)
+
+    @app.get("/api/video-test/status")
+    async def video_status() -> dict:
+        return video.status()
 
     @app.get("/tags", response_class=HTMLResponse)
     async def tag_sheet(size_mm: float = 15.0) -> HTMLResponse:

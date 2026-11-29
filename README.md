@@ -180,6 +180,21 @@ press **Save line**. Roll each car under the camera: it should show as "seen".
 ### 5. Race with it
 On Home, press **Use camera**. Laps are now counted by the camera.
 
+### Test tag reading at speed with an iPhone
+An iPhone can stand in for the camera (macOS Continuity Camera shows it as camera 0 or 1), but at about
+24 fps indoors moving tags blur, so it only counts slow passes. To check whether the tags can be read at
+race speed, film passes in **Slo-mo** (240 fps) and test the clip:
+
+1. Hold the iPhone above the line and film a few passes in Slo-mo.
+2. AirDrop the video to the Mac. If the app says the video isn't slow motion, AirDrop it again with
+   **Options, All Photos Data** turned on.
+3. **Camera setup, Test a slow-motion video**: choose the file, click both ends of the line on the first
+   frame, flip the arrow to the driving direction, enter the tag size and press **Run test**.
+4. The report shows, for each pass, whether it was counted, how many frames the tag was read in, the
+   longest run of missed frames, the tag size in pixels and the fastest speed at which the tag was read.
+
+The test never adds laps to a session and can't run while a session is running.
+
 ---
 
 ## Your Data

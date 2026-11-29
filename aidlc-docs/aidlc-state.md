@@ -46,6 +46,7 @@
 | Unit 1 Race Engine | 1 | Functional Design, NFR Requirements, Code Generation | Complete |
 | Unit 2 App, UI and Simulation | 2 | Code Generation | Complete |
 | Unit 3 Camera and Tags | 3 | Functional Design, Code Generation | Complete (real camera test pending) |
+| Enhancement: Slow-motion video test | 4 | Requirements (minimal), Functional Design, Code Generation | Complete (real iPhone clip pending) |
 
 - [x] NFR Requirements - EXECUTE (once)
 - [ ] NFR Design - SKIP
