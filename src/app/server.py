@@ -144,6 +144,15 @@ def create_app(
     app = FastAPI(title="F1 Tracker", lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
+    @app.middleware("http")
+    async def no_stale_page(request: Request, call_next):
+        # The browser must check for a newer page and script after an update,
+        # otherwise new screens show up without the code that drives them.
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     @app.exception_handler(SetupError)
     @app.exception_handler(SessionError)
     @app.exception_handler(EngineError)

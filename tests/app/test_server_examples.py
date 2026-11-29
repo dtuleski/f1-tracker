@@ -47,6 +47,9 @@ def test_page_has_stable_test_ids(client):
         assert "data-testid" in button, button
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/static/app.css").status_code == 200
+    # After an update the browser must revalidate the page and script, not reuse a stale copy.
+    for path in ("/", "/static/app.js", "/static/app.css"):
+        assert client.get(path).headers["cache-control"] == "no-cache", path
     assert (STATIC_DIR / "index.html").exists()
 
 
