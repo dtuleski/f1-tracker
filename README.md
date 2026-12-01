@@ -1,17 +1,19 @@
 # F1 Tracker
 
-**Formula 1 style timing for 1:41 scale RC F1 cars, running on a MacBook with one overhead camera.**
+**Formula 1 style timing for small RC F1 cars, running on a MacBook with one overhead camera.**
 
-I built this to race RC F1 cars at home with my son. A small AprilTag card sits on top of each car, an
-overhead camera watches the start/finish line, and the MacBook screen becomes an F1 timing wall: five
-red start lights, a live timing tower with gaps and purple and green lap times, the FINAL LAP
-banner, the chequered flag and a results screen.
+I built this to race RC F1 cars at home with my son. An overhead camera watches the start/finish line
+and recognises each car, either by a small AprilTag card on top or by the car's own colors, and the
+MacBook screen becomes an F1 timing wall: five red start lights, a live timing tower with gaps, purple
+and green lap times and average speeds, the FINAL LAP banner, the chequered flag and a results screen.
 
-No Raspberry Pi, no extra screen, no cloud: one MacBook, one USB camera, one command to start.
+No Raspberry Pi, no extra screen, no cloud: one MacBook, one camera, one command to start.
 
-> **Status:** the race engine, the app and the simulator are complete and covered by 199 automated
-> tests. The camera pipeline is built and tested on generated images; the first test with the real
-> camera at the track is still to come.
+> **Status (November 2026):** in use with **1:24 scale** cars (a McLaren and a Red Bull) and an
+> **iPhone** as the camera, identifying the cars **by color**: qualifying runs are counted about 95%
+> right. AprilTags work for slow passes; at full speed they blur, with the iPhone and with the Arducam
+> until its exposure can be set short (next step). 1:41 cars should work too but haven't been tried.
+> 253 automated tests.
 
 ---
 
@@ -25,13 +27,14 @@ No Raspberry Pi, no extra screen, no cloud: one MacBook, one USB camera, one com
 - **DNF** and **End session** with a confirm step.
 
 **Timing tower**
-- Position, team color, number, driver code, laps, last lap, best lap, gap to leader and interval.
+- Position, team color, number, driver code, laps, last lap, best lap, average speed (km/h), gap to leader and interval.
 - Gaps measured at the line, `+1 LAP` for lapped cars.
 - Purple for the fastest lap of the session, green for a personal best.
 - Sized to read from 2 to 4 m on a 13" MacBook screen.
 
 **Lap counting**
-- **Camera**: AprilTag 25h9 tags read in a strip around the start/finish line; each crossing is timed to the moment the tag was on the line (interpolated between frames).
+- **Camera, by AprilTag**: AprilTag 25h9 tags read in a strip around the start/finish line; each crossing is timed to the moment the tag was on the line (interpolated between frames).
+- **Camera, by color**: each car's colors are taught once in Camera setup (drag a box around it); the app ignores anything that looks like the empty track, and one car is never counted as two. Works when the image is too blurred for tags. Needs a color camera such as an iPhone.
 - **Simulation**: press `1` to `4` to make a car cross, or let simulated cars lap on their own. Handy for trying everything before the camera is mounted.
 - **Hand corrections**: `Shift+1-4` adds a missed lap, `Alt+1-4` removes a double count. Hand-added laps never steal the fastest lap or pole.
 
@@ -43,8 +46,10 @@ No Raspberry Pi, no extra screen, no cloud: one MacBook, one USB camera, one com
 
 **Setup**
 - **Garage** for up to 4 cars (number, driver, 3-letter code, team, team color, tag ID).
-- **Camera setup** screen: live image, click two points to place the line, an arrow for the driving direction, measured frame rate and a "seen / not seen" check per car.
+- **Camera setup** screen: live image, click two points to place the line, an arrow for the driving direction, measured frame rate, a "seen / not seen" check per car, AprilTag or color, Empty track and car colors.
 - **Printable tag sheet** at true size in millimetres.
+- **Track length** in race and qualifying setup for average speeds.
+- **Slow-motion video test**: run an iPhone Slo-mo clip through the same detection code and get a report per pass.
 
 ---
 
@@ -54,10 +59,11 @@ No Raspberry Pi, no extra screen, no cloud: one MacBook, one USB camera, one com
 |---|---|
 | MacBook with Apple Silicon | Built on a MacBook Air M1. The timing screen is the MacBook's own display. |
 | Python 3.11 or newer | `python3 --version` |
-| Arducam OV9281 USB global shutter camera (100 fps, mono, M12 lens) | Plugged straight into the MacBook. Global shutter avoids the smearing a normal webcam gives on fast cars. Not needed for simulation. |
+| A camera | **iPhone** (macOS Continuity Camera, iOS 16 or later) for color mode; it is what I race with now. Or an **Arducam OV9281** USB global shutter camera (100 fps, black-and-white, so tags only). Not needed for simulation. |
 | Overhead mount | A tripod with an arm or a small gantry, looking straight down at the line. |
-| Printed tags | One AprilTag card per car (printed by the app), mounted flat on top of the car. |
-| RC F1 cars | Made for 1:41 scale cars on a 30 to 60 cm wide track. |
+| Printed tags | For AprilTag mode: one card per car (printed by the app), flat on top of the car. |
+| RC F1 cars | Used with 1:24 scale cars; meant to work down to 1:41 on a 30 to 60 cm wide track. Color mode works best with cars of clearly different colors. |
+| Light | Bright, even, white light on the line. A warm lamp tints the carpet; take the empty track again under it. |
 
 ---
 
@@ -160,7 +166,8 @@ PYTHONPATH=src .venv/bin/python -m camera.check 1 10
 ```
 
 `1` is the camera number and `10` the number of seconds. It prints the real resolution, video format,
-frame rate and detection time, and the tags it sees. Camera 0 is usually the MacBook's built-in camera.
+frame rate and detection time, and the tags it sees. Camera numbers follow the order macOS lists the
+cameras and can change when one is plugged in or reconnects, so check the image in Camera setup.
 
 ### 3. Mount it
 The Arducam's lens sees about 70 degrees across, so for the camera to cover the track width:
@@ -197,6 +204,9 @@ race speed, film passes in **Slo-mo** (240 fps) and test the clip:
 The test never adds laps to a session and can't run while a session is running.
 
 ### Identify cars by color (iPhone)
+This is how I race now. Turn on **Continuity Camera** on the iPhone (Settings, General, AirPlay &
+Continuity), keep it near the Mac, and it shows up in Camera setup as another camera.
+
 **Camera setup, Identify cars by: Color** finds the cars by their paint instead of tags. Color still
 works when the image is blurred, so it counts faster passes than tags on the iPhone. The selected camera
 and the line stay the same when you switch, so you can go back to AprilTags at any time (the Arducam is
@@ -210,8 +220,11 @@ black-and-white and can only use tags).
    between the cars (the rear wing worked best for a McLaren and a Red Bull). Do the same for
    each car. Take the empty track and teach again when the light changes or the camera moves.
 4. Cars that look alike to the camera (two McLarens) can't race together by color; the app says so.
-5. Set the **minimum lap time** below your fastest lap (on a small track about 1.5 s).
-- The slow-motion video test uses the same choice, so you can compare both methods on one clip.
+5. Set the **minimum lap time** below your fastest lap (on a small track 1.5 to 3.5 s).
+6. Smaller cars (1:41) cover fewer pixels: bring the camera closer or box the whole car if learning says
+   the car looks too small.
+
+The slow-motion video test uses the same choice, so you can compare both methods on one clip.
 
 ---
 
@@ -220,7 +233,9 @@ black-and-white and can only use tags).
 | Path | What |
 |---|---|
 | `data/cars.json` | The garage |
-| `data/settings.json` | Defaults, camera line, last qualifying order |
+| `data/settings.json` | Defaults (incl. track length), camera line and mode, learned car colors, last qualifying order |
+| `data/empty-track.png` | The empty track picture for color mode |
+| `data/video-test/` | The latest slow-motion video |
 | `data/results/` | One JSON file per finished session: settings, every lap, penalties, DNFs, classification |
 | `data/sessions/` | One log per session, written as it runs; used for crash recovery |
 
@@ -231,13 +246,13 @@ black-and-white and can only use tags).
 ## Tests
 
 ```bash
-./test.sh                          # all 199 tests, about 10 seconds
+./test.sh                          # all 253 tests, about 25 seconds
 HYPOTHESIS_PROFILE=dev ./test.sh   # property-based tests with random seeds and more examples
 ```
 
 - **Example-based tests** check every acceptance criterion in the user stories: jump starts, lapped cars, the chequered flag, qualifying at time zero, corrections, recovery and more.
 - **Property-based tests** ([Hypothesis](https://hypothesis.readthedocs.io/)) generate hundreds of random races per test and check rules that must always hold: positions are always 1 to n, lap times add up to race time, a results file reads back exactly, a straight pass across the line counts exactly once, and so on.
-- **Camera tests** render AprilTags into synthetic frames and move them across the line, so no camera is needed.
+- **Camera tests** render AprilTags and synthetic top views of a McLaren and a Red Bull (including a warm lamp spot on the line) into frames and move them across the line, so no camera is needed.
 
 If a property test fails, the output shows the smallest failing case and a `@reproduce_failure(...)`
 line you can paste above the test to replay it.
@@ -250,7 +265,7 @@ line you can paste above the test to replay it.
 src/race_engine/     race and qualifying rules, start light timing, results files, session log
 src/app/             session service, garage and settings, simulator, web server
 src/app/static/      the web page: plain HTML, CSS and JavaScript, no build step
-src/camera/          capture, tag detection, line crossing, tag sheet, camera check tool
+src/camera/          capture, tag detection, color identification, line crossing, slow-motion video test, tag sheet, camera check tool
 tests/               tests for each part
 aidlc-docs/          requirements, user stories, design, plans and test instructions
 run.sh, test.sh      start the app, run the tests
@@ -272,14 +287,17 @@ app, camera), each with its own design, code and tests. Everything is in [`aidlc
 - [Application design](aidlc-docs/inception/application-design/application-design.md)
 - [Race engine rules](aidlc-docs/construction/race-engine/functional-design/business-rules.md) and [camera rules](aidlc-docs/construction/camera/functional-design/business-rules.md)
 - [Build and test instructions](aidlc-docs/construction/build-and-test/), including a [race-day checklist](aidlc-docs/construction/build-and-test/e2e-test-instructions.md)
+- Later additions, each with the measurements behind it: [identify cars by color](aidlc-docs/construction/color-id/functional-design/color-id-design.md), [slow-motion video test](aidlc-docs/construction/video-test/functional-design/video-test-design.md), [average speed](aidlc-docs/construction/average-speed/average-speed-design.md)
 
 ---
 
 ## Limitations and Ideas
 
-**Not tested yet**
-- Real camera frame rate on macOS (the target is 100 fps).
-- Reading 15 mm tags on cars at full speed under home lighting.
+**Known limits and next steps**
+- **Tags at full speed**: an iPhone's live feed is about 24 fps with a long exposure, and tags stop being read above about 0.3 m/s (0.8 m/s in 240 fps slow motion). The Arducam needs a short manual exposure (about 1/1000 s) and bright light; setting its exposure from macOS is the next step.
+- **Color mode**: two cars of the same color can't be told apart; two cars nose to tail can merge for a few frames; take the empty track and teach again when the light changes, because the iPhone sets its own exposure and color balance.
+- **1:41 cars** haven't been tried yet.
+- Known small bugs: after the camera drops out it doesn't always reconnect (restart the app); `Ctrl+C` doesn't always stop the app; starting it twice opens a second copy on the next port.
 
 **Out of scope for now**
 - Sector times (needs more timing points than one camera).
