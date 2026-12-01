@@ -8,7 +8,7 @@ from typing import Any, Optional
 Point = tuple[float, float]
 
 MIN_LINE_FRACTION = 0.05
-ID_MODES = ("tag", "color")  # how cars are identified (CC-01)
+ID_MODES = ("tag", "color", "gate")  # how cars are identified (CC-01, LG-01)
 
 
 class CameraSettingsError(ValueError):
@@ -39,7 +39,7 @@ class CameraSettings:
         if not (10 <= self.tag_size_mm <= 25):
             raise CameraSettingsError("Tag size must be between 10 and 25 mm.")
         if self.id_mode not in ID_MODES:
-            raise CameraSettingsError("Identify cars by AprilTag or by color.")
+            raise CameraSettingsError("Identify cars by AprilTag, color or light gate.")
         if (self.line_start is None) != (self.line_end is None):
             raise CameraSettingsError("Set both ends of the line.")
         if self.has_line:

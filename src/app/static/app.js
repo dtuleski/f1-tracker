@@ -531,13 +531,15 @@ async function saveCamera(useNewLine = true) {
 }
 
 function renderIdHint() {
-  const color = $("camera-id-mode").value === "color";
-  $("camera-id-hint").textContent = color
-    ? "Cars are found by the colors taught under Car colors. Put the line across the middle of the image, ending at the track edges."
-    : "Cars are found by the AprilTag on top. Print tags from the Garage.";
+  const mode = $("camera-id-mode").value;
+  $("camera-id-hint").textContent = {
+    gate: "Like a timing beam: anything new on the track near the line is a car, timed when its nose reaches the line, then named by its colors. Take the empty track, then teach each car with a box around the WHOLE car. Put the line across the middle of the image.",
+    color: "Cars are found by the colors taught under Car colors (a box around the part that differs most, such as the rear wing). Put the line across the middle of the image, ending at the track edges.",
+    tag: "Cars are found by the AprilTag on top. Print tags from the Garage.",
+  }[mode] || "";
 }
 
-$("camera-id-mode").addEventListener("change", () => saveCamera(false));
+$("camera-id-mode").addEventListener("change", async () => { await saveCamera(false); loadColors(); });
 
 function renderColors(data) {
   const list = data.cars;
@@ -552,7 +554,8 @@ function renderColors(data) {
       onclick: () => {
         if (!data.empty_track) { toast("Take the empty track first: remove the cars and press Empty track."); return; }
         cam.learning = { car_id: c.car_id, code: c.code };
-        $("camera-click-hint").textContent = `Drag a box around ${c.code} on the image. Esc cancels.`;
+        const what = data.mode === "gate" ? "the whole car" : "the part that differs most (such as the rear wing)";
+        $("camera-click-hint").textContent = `Drag a box around ${what} of ${c.code} on the image. Esc cancels.`;
       },
     }),
   ])) : [el("li", { text: "No cars in the garage." })]));
@@ -636,7 +639,7 @@ async function enterVideo() {
 }
 
 function renderVideoMode() {
-  $("video-tag-size-label").classList.toggle("hidden", $("video-id-mode").value === "color");
+  $("video-tag-size-label").classList.toggle("hidden", $("video-id-mode").value !== "tag");
 }
 
 $("video-id-mode").addEventListener("change", async () => {
@@ -719,7 +722,7 @@ function renderVideo() {
     const pct = s.frames_total ? Math.min(100, Math.round((100 * s.frames_done) / s.frames_total)) : 0;
     progress = `Testing: frame ${s.frames_done} of ${s.frames_total || "?"} (${pct}%)`;
   } else if (s.state === "error") progress = s.message;
-  else if (s.state === "done") progress = `Done: ${s.report.frames_processed} frames tested by ${s.id_mode === "color" ? "color" : "AprilTag"}.`;
+  else if (s.state === "done") progress = `Done: ${s.report.frames_processed} frames tested by ${{ color: "color", gate: "light gate" }[s.id_mode] || "AprilTag"}.`;
   $("video-progress").textContent = progress;
   $("btn-video-run").disabled = !v || s.state === "running";
   const r = s.state === "done" ? s.report : null;

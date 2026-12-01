@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 
 from .color_id import ColorDetector, SamePassFilter
+from .light_gate import LightGate
 from .detector import TagDetector, to_gray
 from .geometry import Line
 from .line_crossing import MAX_GAP_S, LineCrossingDetector, TagDetection
@@ -203,11 +204,12 @@ def analyze_frames(
     tag_size_mm: float,
     progress: Optional[Callable[[int], None]] = None,
     should_stop: Callable[[], bool] = lambda: False,
-    detector: "Optional[TagDetector | ColorDetector]" = None,
+    detector: "Optional[TagDetector | ColorDetector | LightGate]" = None,
 ) -> dict:
     """Run every frame through the live detection code and report the passes (VR-01, VR-02, CC-10)."""
     detector = detector or TagDetector()
     by_color = isinstance(detector, ColorDetector)
+    by_gate = isinstance(detector, LightGate)
     same_pass = SamePassFilter()
     crossings = LineCrossingDetector(line)
     tracker = PassTracker(tag_size_mm)
@@ -216,11 +218,15 @@ def analyze_frames(
     for index, (t, frame) in enumerate(frames):
         if should_stop():
             break
-        if by_color:
+        if by_gate:  # LG-12: the gate times and names cars itself
+            found = detector.update(frame, t, line)
+            detections = detector.seen
+        elif by_color:
             detections = detector.detect(frame, t, line=line)
+            found = crossings.update(detections)
         else:
             detections = detector.detect(to_gray(frame), t)
-        found = crossings.update(detections)
+            found = crossings.update(detections)
         if by_color:
             found = same_pass.update(found, t)
         tracker.update(index, detections, [(c.event.tag_id, c.event.time) for c in found])
@@ -230,6 +236,8 @@ def analyze_frames(
             progress(count)
     if by_color:
         tracker.update(count, [], [(c.event.tag_id, c.event.time) for c in same_pass.flush()])
+    if by_gate:
+        tracker.update(count, [], [(c.event.tag_id, c.event.time) for c in detector.flush()])
     passes = tracker.reports()
     return {
         "frames_processed": count,

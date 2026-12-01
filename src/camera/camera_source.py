@@ -21,6 +21,7 @@ import numpy as np
 from race_engine import Car, Clock, SessionType
 
 from .capture import CameraError, FrameSource, OpenCVCamera
+from .light_gate import CarLook, LightGate, learn_look
 from .color_id import (
     ColorDetector,
     ColorProfile,
@@ -64,6 +65,7 @@ class CameraSource:
         labels: Callable[[], dict[int, str]] = dict,
         color_cars: Callable[[], Sequence[tuple[int, ColorProfile]]] = list,
         empty_track: Callable[[], Optional[np.ndarray]] = lambda: None,
+        gate_cars: Callable[[], Sequence[tuple[int, CarLook]]] = list,
         preview_interval: float = PREVIEW_INTERVAL_S,
         reopen_interval: float = REOPEN_INTERVAL_S,
         fail_after: float = FAIL_AFTER_S,
@@ -86,6 +88,7 @@ class CameraSource:
         self._empty_track = empty_track
         self._color = ColorDetector(color_cars, empty_track=empty_track)
         self._same_pass = SamePassFilter()
+        self._gate = LightGate(gate_cars, empty_track=empty_track)
         self._mode_message = ""
         self._latest: Optional[tuple[np.ndarray, Optional[Line], tuple[int, int, int, int]]] = None
         self._crossings = LineCrossingDetector()
@@ -155,6 +158,7 @@ class CameraSource:
             self._line = line_from_settings(settings, *self._size) if self._size else None
             self._crossings.configure(self._line)
             self._same_pass.clear()
+            self._gate.reset()
 
     def _latest_frame(self) -> np.ndarray:
         latest = self._latest
@@ -172,12 +176,25 @@ class CameraSource:
             raise ColorSetupError("Draw a bigger box around the car.")
         return learn_profile(frame, region, self._empty_track())
 
+    def learn_look(self, box: tuple[float, float, float, float]) -> CarLook:
+        """LG-02: learn a whole car from the box drawn around it (fractions of the image)."""
+        frame = self._latest_frame()
+        h, w = frame.shape[:2]
+        fx0, fy0, fx1, fy1 = box
+        region = (int(min(fx0, fx1) * w), int(min(fy0, fy1) * h), int(max(fx0, fx1) * w), int(max(fy0, fy1) * h))
+        if region[2] - region[0] < 10 or region[3] - region[1] < 10:
+            raise ColorSetupError("Draw a bigger box around the car.")
+        with self._lock:
+            line = self._line
+        return learn_look(frame, region, self._empty_track(), line)
+
     def learn_empty_track(self) -> np.ndarray:
         """CC-17: the latest frame, as the look of the empty track."""
         return empty_track_image(self._latest_frame())
 
     def colors_changed(self) -> None:
         self._color.refresh()
+        self._gate.refresh()
 
     def preview_jpeg(self) -> Optional[bytes]:
         return self._preview
@@ -219,10 +236,19 @@ class CameraSource:
                 self._crossings.configure(self._line)
             line, margin = self._line, self._settings.roi_margin_px
             color_mode = self._settings.id_mode == "color"
+            gate_mode = self._settings.id_mode == "gate"
         box = search_box(line, margin, width, height)
         self._latest = (frame, line, box)
         started = time.perf_counter()
-        if color_mode:  # CC-03
+        crossings: Optional[list[LineCrossing]] = None
+        if gate_mode:  # LG-01: the gate finds, times and names cars itself
+            try:
+                crossings = self._gate.update(frame, frame_time, line)
+                detections = list(self._gate.seen)
+                self._mode_message = self._gate.warning
+            except ColorSetupError as e:
+                crossings, detections, self._mode_message = [], [], str(e)
+        elif color_mode:  # CC-03
             try:
                 detections = self._color.detect(frame, frame_time, box, line)
                 self._mode_message = self._color.warning
@@ -232,7 +258,8 @@ class CameraSource:
             detections = self._detector.detect(gray, frame_time, box)
             self._mode_message = ""
         with self._lock:
-            crossings = self._crossings.update(detections)
+            if crossings is None:
+                crossings = self._crossings.update(detections)
             if color_mode:  # CC-19
                 crossings = self._same_pass.update(crossings, frame_time)
             elapsed_ms = (time.perf_counter() - started) * 1000
@@ -252,7 +279,7 @@ class CameraSource:
             self._emit(c)
         if frame_time - self._last_preview >= self._preview_interval:
             self._last_preview = frame_time
-            base = frame if color_mode and has_color(frame) else gray
+            base = frame if (color_mode or gate_mode) and has_color(frame) else gray
             self._preview = self._render_preview(base, line, box, detections)
         return crossings
 

@@ -49,6 +49,7 @@
 | Enhancement: Slow-motion video test | 4 | Requirements (minimal), Functional Design, Code Generation | Complete, tested on IMG_3374 |
 | Enhancement: Identify cars by color | 5 | Experiment, Functional Design, Code Generation, rework to learned colors | Complete; live qualifying about 95% right with wing colors |
 | Enhancement: Average speed per car | 6 | Requirements (minimal), Design, Code Generation | Complete |
+| Enhancement: Light gate | 7 | Recording, prototype, Functional Design, Code Generation | Complete; checked on a recording, live test pending |
 
 - [x] NFR Requirements - EXECUTE (once)
 - [ ] NFR Design - SKIP

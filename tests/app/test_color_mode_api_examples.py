@@ -217,7 +217,7 @@ def test_video_test_uses_the_learned_colors(client):
     client.post("/api/video-test/upload?name=IMG_0002.MOV", content=color_video(client.tmp), headers={"Content-Type": "application/octet-stream"})
     run = {"line_start": [0.1, 0.5], "line_end": [0.9, 0.5], "direction": -1, "tag_size_mm": 25}
     r = client.post("/api/video-test/run", json=run)
-    assert r.status_code == 400 and "learned car colors" in r.json()["error"]
+    assert r.status_code == 400 and "learned cars" in r.json()["error"]
     open_camera(client)
     take_empty_track(client)
     learn(client, "NOR", mclaren(carpet(), (640, 360)))
@@ -229,3 +229,39 @@ def test_video_test_uses_the_learned_colors(client):
     assert [x["tag_id"] for x in s["report"]["passes"] if x["counted"]] == [3]  # VER, found by color
     client.post("/api/video-test/run", json={**run, "id_mode": "tag"})
     assert wait_video(client)["report"]["passes"] == []  # no tag on this car
+
+
+# ----- light gate mode (LG-01, LG-02, LG-11) ------------------------------------------
+
+from camera.light_gate import CarLook  # noqa: E402
+
+WHOLE_CAR = [580 / 1280, 250 / 720, 700 / 1280, 470 / 720]
+
+
+def test_gate_mode_learns_whole_cars_separately(client):
+    put_settings(client, id_mode="gate")
+    open_camera(client)
+    take_empty_track(client)
+    assert colors(client)["NOR"]["learned"] is False
+    assert learn(client, "NOR", mclaren(carpet(), (640, 360)), box=WHOLE_CAR).status_code == 200
+    assert learn(client, "VER", red_bull(carpet(), (640, 360)), box=WHOLE_CAR).status_code == 200
+    assert isinstance(client.store.get_car_looks()[client.cars["NOR"].id], CarLook)
+    assert client.store.get_color_profiles() == {}  # colour mode keeps its own learned cars
+    assert client.get("/api/camera/colors").json()["mode"] == "gate"
+    put_settings(client, id_mode="color")
+    assert colors(client)["NOR"]["learned"] is False
+
+
+def test_gate_session_needs_taught_cars(client):
+    put_settings(client, id_mode="gate")
+    open_camera(client)
+    take_empty_track(client)
+    client.post("/api/source", json={"kind": "camera"})
+    r = start_camera_qualifying(client, ["NOR", "VER"])
+    assert r.status_code == 400 and "Teach NOR for the light gate" in r.json()["error"]
+    learn(client, "NOR", mclaren(carpet(), (640, 360)), box=WHOLE_CAR)
+    learn(client, "PIA", mclaren(carpet(), (640, 360)), box=WHOLE_CAR)
+    learn(client, "VER", red_bull(carpet(), (640, 360)), box=WHOLE_CAR)
+    r = start_camera_qualifying(client, ["NOR", "PIA"])
+    assert r.status_code == 400 and "look alike" in r.json()["error"]
+    assert start_camera_qualifying(client, ["NOR", "VER"]).status_code == 200

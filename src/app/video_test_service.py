@@ -9,6 +9,8 @@ from typing import AsyncIterator, Callable, Optional, Sequence
 import cv2
 
 from camera.color_id import ColorDetector, ColorProfile
+from camera.color_id import empty_track_image
+from camera.light_gate import LightGate
 from camera.geometry import Line
 from camera.settings import CameraSettings
 from camera.video_test import ALLOWED_SUFFIXES, VideoInfo, VideoTestError, analyze_frames, probe, read_video
@@ -28,6 +30,7 @@ class VideoTestService:
         self._path: Optional[Path] = None
         self._info: Optional[VideoInfo] = None
         self._first_jpeg: Optional[bytes] = None
+        self._first_frame = None
         self._done = 0
         self._report: Optional[dict] = None
         self._thread: Optional[threading.Thread] = None
@@ -66,11 +69,13 @@ class VideoTestService:
             self._reset()
             self._state, self._name, self._path, self._info = READY, Path(filename).name, path, info
             self._first_jpeg = jpeg.tobytes() if ok else None
+            self._first_frame = frame
         return self.status()
 
     def _reset(self) -> None:
         self._state, self._message, self._name = EMPTY, "", ""
         self._path = self._info = self._first_jpeg = self._report = None
+        self._first_frame = None
         self._done = 0
 
     def first_frame_jpeg(self) -> Optional[bytes]:
@@ -97,8 +102,9 @@ class VideoTestService:
         CameraSettings(
             line_start=line_start, line_end=line_end, direction=direction, tag_size_mm=tag_size_mm, id_mode=id_mode
         ).validate()
-        if id_mode == "color" and not cars:
-            raise VideoTestError("Color mode needs learned car colors: teach them in Camera setup, Car colors.")
+        if id_mode in ("color", "gate") and not cars:
+            raise VideoTestError("This mode needs learned cars: teach them in Camera setup, Car colors.")
+
         info, path = self._info, self._path
         line = Line(line_start[0] * info.width, line_start[1] * info.height,
                     line_end[0] * info.width, line_end[1] * info.height, direction)
@@ -106,7 +112,14 @@ class VideoTestService:
         with self._lock:
             self._state, self._message, self._report, self._done = RUNNING, "", None, 0
             self._mode = id_mode
-        detector = ColorDetector(lambda: list(cars)) if id_mode == "color" else None
+        if id_mode == "gate":
+            # LG-12: the clip's first frame is its empty track (start filming before a car is in view)
+            empty = empty_track_image(self._first_frame) if self._first_frame is not None else None
+            detector = LightGate(lambda: list(cars), empty_track=lambda: empty)
+        elif id_mode == "color":
+            detector = ColorDetector(lambda: list(cars))
+        else:
+            detector = None
         self._thread = threading.Thread(
             target=self._work, args=(path, info, line, tag_size_mm, detector, self._stop), name="video-test", daemon=True
         )

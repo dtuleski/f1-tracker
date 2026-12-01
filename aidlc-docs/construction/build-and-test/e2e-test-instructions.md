@@ -28,6 +28,13 @@ Start with `./run.sh`, press **Full screen**.
 - [ ] **Counts**: passes counted match the passes filmed in the arrow's direction. Note the fastest read speed and the frames read at full speed.
 - [ ] **No laps**: during and after the test, no laps appear in any session.
 
+## Part E: Light Gate (iPhone)
+- [ ] **Switch**: Camera setup, Identify cars by: Light gate. Camera and line stay the same; Car colors shows the cars as "not learned" (own learned cars).
+- [ ] **Set up**: line across the middle; Empty track; Learn NOR and VER with a box around each whole car.
+- [ ] **Seen**: each car under the camera shows "seen" with one green circle.
+- [ ] **Laps**: qualifying with both cars, 5 laps each: each gets 5 laps, no extra, steady lap times.
+- [ ] **Hands**: reposition a car by hand at the line for a few seconds: no lap.
+
 ## Part D: Color Mode (iPhone)
 - [ ] **Switch**: Camera setup, Identify cars by: Color. The camera number and the line stay the same; the preview turns color.
 - [ ] **Empty track**: with no cars in the picture, press Empty track: "Empty track taken at ..." appears.

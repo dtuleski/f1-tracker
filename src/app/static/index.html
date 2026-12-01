@@ -148,7 +148,7 @@
           <h2>Start/finish line</h2>
           <label class="inline">Identify cars by
             <select id="camera-id-mode" data-testid="camera-id-mode-select">
-              <option value="tag">AprilTag</option><option value="color">Color (learned per car)</option>
+              <option value="tag">AprilTag</option><option value="color">Color (learned per car)</option><option value="gate">Light gate (whole car)</option>
             </select>
           </label>
           <p id="camera-id-hint" class="hint" data-testid="camera-id-hint"></p>
@@ -161,7 +161,7 @@
         </div>
         <div class="card">
           <h2>Car colors</h2>
-          <p class="hint">For color mode. 1: take every car out of the picture and press Empty track. 2: put a car on the track, press Learn for it, and drag a box around it on the image. Do both again when the light changes.</p>
+          <p class="hint">For color and light gate modes. 1: take every car out of the picture and press Empty track. 2: put a car on the track, press Learn for it, and drag a box around it on the image (light gate: the whole car). Do both again when the light changes or the camera moves. Each mode keeps its own learned cars.</p>
           <div class="actions"><button id="btn-camera-empty" data-testid="camera-empty-track-button">Empty track</button></div>
           <p id="camera-empty-text" class="hint" data-testid="camera-empty-track-text"></p>
           <ul id="camera-colors" class="plain" data-testid="camera-colors-list"></ul>
@@ -206,7 +206,7 @@
           <h2>2. Line</h2>
           <label class="inline">Identify cars by
             <select id="video-id-mode" data-testid="video-id-mode-select">
-              <option value="tag">AprilTag</option><option value="color">Color (learned per car)</option>
+              <option value="tag">AprilTag</option><option value="color">Color (learned per car)</option><option value="gate">Light gate (whole car)</option>
             </select>
           </label>
           <p id="video-line-text" class="hint" data-testid="video-line-text"></p>

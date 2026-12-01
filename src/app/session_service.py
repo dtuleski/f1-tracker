@@ -31,6 +31,7 @@ from race_engine.clock import Clock
 from race_engine.session_log import SessionLog, find_unfinished, read_log, recover
 
 from camera.color_id import ColorSetupError, check_cars
+from camera.light_gate import check_looks
 
 from .crossing_source import CrossingSource
 from .setup_store import SetupError, SetupStore, check_track_length
@@ -158,11 +159,15 @@ class SessionService:
 
     def _check_identification(self, cars: list[Car], source_kind: str) -> None:
         """CC-08: in color mode the camera must be able to tell the session's cars apart."""
-        if source_kind != "camera" or self.store.get_camera_settings().id_mode != "color":
+        mode = self.store.get_camera_settings().id_mode
+        if source_kind != "camera" or mode not in ("color", "gate"):
             return
-        profiles = self.store.get_color_profiles()
         try:
-            check_cars((c.driver_code, profiles.get(c.id)) for c in cars)
+            if mode == "gate":
+                check_looks((c.driver_code, self.store.get_car_looks().get(c.id)) for c in cars)
+            else:
+                profiles = self.store.get_color_profiles()
+                check_cars((c.driver_code, profiles.get(c.id)) for c in cars)
         except ColorSetupError as e:
             raise SessionError(str(e)) from e
 

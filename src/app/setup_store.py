@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from camera.color_id import ColorProfile
+from camera.light_gate import CarLook
 from camera.constants import MAX_TAG_ID
 from camera.settings import CameraSettings
 from race_engine import Car
@@ -142,6 +143,7 @@ class SetupStore:
         order = [i for i in self.get_last_qualifying_order() if i != car_id]
         self.save_last_qualifying_order(order)
         self.delete_color_profile(car_id)
+        self.delete_car_look(car_id)
 
     # ----- settings -------------------------------------------------------
 
@@ -208,6 +210,30 @@ class SetupStore:
         settings = self._settings()
         if car_id in settings.get("color_profiles", {}):
             del settings["color_profiles"][car_id]
+            self._save_settings(settings)
+
+    # ----- whole-car looks for the light gate (LG-02) ----------------------
+
+    def get_car_looks(self) -> dict[str, CarLook]:
+        out = {}
+        for car_id, d in self._settings().get("car_looks", {}).items():
+            try:
+                out[car_id] = CarLook.from_dict(d)
+            except (KeyError, TypeError, ValueError):
+                continue
+        return out
+
+    def save_car_look(self, car_id: str, look: CarLook) -> None:
+        if self.get_car(car_id) is None:
+            raise SetupError("That car no longer exists.")
+        settings = self._settings()
+        settings.setdefault("car_looks", {})[car_id] = look.to_dict()
+        self._save_settings(settings)
+
+    def delete_car_look(self, car_id: str) -> None:
+        settings = self._settings()
+        if car_id in settings.get("car_looks", {}):
+            del settings["car_looks"][car_id]
             self._save_settings(settings)
 
     # ----- empty track (CC-17) ---------------------------------------------

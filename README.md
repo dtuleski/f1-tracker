@@ -9,9 +9,9 @@ and green lap times and average speeds, the FINAL LAP banner, the chequered flag
 
 No Raspberry Pi, no extra screen, no cloud: one MacBook, one camera, one command to start.
 
-> **Status (November 2026):** in use with **1:24 scale** cars (a McLaren and a Red Bull) and an
-> **iPhone** as the camera, identifying the cars **by color**: qualifying runs are counted about 95%
-> right. AprilTags work for slow passes; at full speed they blur, with the iPhone and with the Arducam
+> **Status (December 2026):** in use with **1:24 scale** cars (a McLaren and a Red Bull) and an
+> **iPhone** as the camera, with the **light gate**: on a 3-minute test it counted 20 of 21 passes with
+> the right names and no false counts. AprilTags work for slow passes; at full speed they blur, with the iPhone and with the Arducam
 > until its exposure can be set short (next step). 1:41 cars should work too but haven't been tried.
 > 253 automated tests.
 
@@ -34,7 +34,8 @@ No Raspberry Pi, no extra screen, no cloud: one MacBook, one camera, one command
 
 **Lap counting**
 - **Camera, by AprilTag**: AprilTag 25h9 tags read in a strip around the start/finish line; each crossing is timed to the moment the tag was on the line (interpolated between frames).
-- **Camera, by color**: each car's colors are taught once in Camera setup (drag a box around it); the app ignores anything that looks like the empty track, and one car is never counted as two. Works when the image is too blurred for tags. Needs a color camera such as an iPhone.
+- **Camera, light gate** (recommended with an iPhone): like a timing beam. Anything new on the track near the line is a car, timed when its nose reaches the line, then named by the colors of the whole car. Dark cars, blur and hands are handled. Needs a color camera.
+- **Camera, by color**: finds patches of each car's learned colors. Kept for comparison; the light gate is more precise.
 - **Simulation**: press `1` to `4` to make a car cross, or let simulated cars lap on their own. Handy for trying everything before the camera is mounted.
 - **Hand corrections**: `Shift+1-4` adds a missed lap, `Alt+1-4` removes a double count. Hand-added laps never steal the fastest lap or pole.
 
@@ -96,7 +97,10 @@ flowchart LR
     CAM["Camera: iPhone or USB"] --> MODE{"Identify cars by"}
     MODE -->|AprilTag| DET["Tag detector"]
     MODE -->|Color| COL["Color detector"]
+    MODE -->|Light gate| GATE["Light gate: change, nose, name"]
     EMPTY["Empty track and learned car colors"] --> COL
+    EMPTY --> GATE
+    GATE --> SES
     DET --> LINE["Line crossing detector"]
     COL --> LINE
     LINE --> PASS["One pass, one car"]
@@ -114,10 +118,11 @@ flowchart LR
 2. **By AprilTag**: the **tag detector** looks for tags only in a strip around the start/finish line, which keeps each frame to a few milliseconds.
 3. **By color**: the **color detector** keeps only the colored pixels that differ from the **empty track** picture, so carpet, shadows and lamp light are ignored. Colored parts close together are one car, named after the **learned car colors** (taught by drawing a box around each car) that match best. Blurred cars still keep their colors, which is why this works where tags fail.
 4. The **line crossing detector** follows each car from frame to frame and reports "car X crossed at time T" once per pass, in the driving direction, timed to the moment it was on the line.
-5. **One pass, one car**: in color mode, if a blurred car is named as two cars crossing at the same time and place, only the name read in more frames is kept.
-6. The **simulator** sends the same messages, so the rest of the app can't tell the difference.
-7. The **race engine** keeps a log of every event (lights, crossings, corrections, DNFs) and recalculates the standings from it. A correction is just one more event, so positions, gaps, colors and the chequered flag always stay consistent.
-8. The **web server** pushes the standings (with average speeds when a track length is set) to the browser after every event, about 10 times a second during a session.
+5. **Light gate**: everything near the line that differs from the empty track is a car (dark parts too). The crossing is timed when its nose reaches the line; when the pass is over the whole car's colors are compared with the taught cars, weighing the colors in which they differ. Long stays at the line (hands, a crash) and shapes like neither car are ignored; a shape longer than 1.6 cars is two cars nose to tail.
+6. **One pass, one car**: in color mode, if a blurred car is named as two cars crossing at the same time and place, only the name read in more frames is kept.
+7. The **simulator** sends the same messages, so the rest of the app can't tell the difference.
+8. The **race engine** keeps a log of every event (lights, crossings, corrections, DNFs) and recalculates the standings from it. A correction is just one more event, so positions, gaps, colors and the chequered flag always stay consistent.
+9. The **web server** pushes the standings (with average speeds when a track length is set) to the browser after every event, about 10 times a second during a session.
 
 The race engine uses only the Python standard library and never reads a clock: every event carries its
 time. That makes the rules easy to test, and the same log always gives the same result.
@@ -211,6 +216,14 @@ race speed, film passes in **Slo-mo** (240 fps) and test the clip:
 
 The test never adds laps to a session and can't run while a session is running.
 
+### Light gate (iPhone, recommended)
+1. **Camera setup**: open the iPhone camera and set **Identify cars by: Light gate (whole car)**.
+2. Place the line **across the middle of the picture**, ending at the track edges, and save it.
+3. Take every car out of the picture and press **Empty track**.
+4. For each car: put it on the track, press **Learn** and drag a box around the **whole** car.
+5. Keep nothing within about 15 cm of the lens, and turn off Center Stage and Reactions (Control Center, Video Effects).
+6. Take the empty track and teach again when the light changes or the camera moves.
+
 ### Identify cars by color (iPhone)
 This is how I race now. Turn on **Continuity Camera** on the iPhone (Settings, General, AirPlay &
 Continuity), keep it near the Mac, and it shows up in Camera setup as another camera.
@@ -254,7 +267,7 @@ The slow-motion video test uses the same choice, so you can compare both methods
 ## Tests
 
 ```bash
-./test.sh                          # all 253 tests, about 25 seconds
+./test.sh                          # all 270 tests, about 40 seconds
 HYPOTHESIS_PROFILE=dev ./test.sh   # property-based tests with random seeds and more examples
 ```
 
@@ -295,7 +308,7 @@ app, camera), each with its own design, code and tests. Everything is in [`aidlc
 - [Application design](aidlc-docs/inception/application-design/application-design.md)
 - [Race engine rules](aidlc-docs/construction/race-engine/functional-design/business-rules.md) and [camera rules](aidlc-docs/construction/camera/functional-design/business-rules.md)
 - [Build and test instructions](aidlc-docs/construction/build-and-test/), including a [race-day checklist](aidlc-docs/construction/build-and-test/e2e-test-instructions.md)
-- Later additions, each with the measurements behind it: [identify cars by color](aidlc-docs/construction/color-id/functional-design/color-id-design.md), [slow-motion video test](aidlc-docs/construction/video-test/functional-design/video-test-design.md), [average speed](aidlc-docs/construction/average-speed/average-speed-design.md)
+- Later additions, each with the measurements behind it: [light gate](aidlc-docs/construction/light-gate/functional-design/light-gate-design.md), [identify cars by color](aidlc-docs/construction/color-id/functional-design/color-id-design.md), [slow-motion video test](aidlc-docs/construction/video-test/functional-design/video-test-design.md), [average speed](aidlc-docs/construction/average-speed/average-speed-design.md)
 
 ---
 

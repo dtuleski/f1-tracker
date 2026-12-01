@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from camera.capture import CameraError
 from camera.color_id import MAX_PROFILE_SIMILARITY, ColorSetupError, similarity
+from camera.light_gate import cars_alike
 from camera.settings import CameraSettings, CameraSettingsError
 from camera.tag_sheet import MAX_SIZE_MM, MIN_SIZE_MM, render_sheet
 from camera.video_test import VideoTestError
@@ -101,7 +102,7 @@ class CameraSettingsIn(BaseModel):
     direction: Literal[1, -1] = 1
     roi_margin_px: int = 150
     tag_size_mm: float = 15.0
-    id_mode: Optional[Literal["tag", "color"]] = None  # None keeps the saved choice
+    id_mode: Optional[Literal["tag", "color", "gate"]] = None  # None keeps the saved choice
 
 
 class LearnColorIn(BaseModel):
@@ -113,7 +114,7 @@ class VideoRunIn(BaseModel):
     line_end: Optional[tuple[float, float]] = None
     direction: Literal[1, -1] = 1
     tag_size_mm: float = 25.0
-    id_mode: Optional[Literal["tag", "color"]] = None  # None uses the camera setting
+    id_mode: Optional[Literal["tag", "color", "gate"]] = None  # None uses the camera setting
 
 
 TAG_PAGE = """<!doctype html>
@@ -327,18 +328,23 @@ def create_app(
     # ----- learned car colors (CC-13, CC-16) ----------------------------
 
     def color_summary() -> dict:
+        """Learned state for the current mode: rear-wing colours (color) or whole cars (gate)."""
+        gate = store.get_camera_settings().id_mode == "gate"
         profiles = store.get_color_profiles()
+        looks = store.get_car_looks()
         cars = store.list_cars()
+
+        def alike(a: str, b: str) -> bool:
+            if gate:
+                return a in looks and b in looks and cars_alike(looks[a], looks[b])
+            return a in profiles and b in profiles and similarity(profiles[a].hist, profiles[b].hist) > MAX_PROFILE_SIMILARITY
+
         out = []
         for car in cars:
-            p = profiles.get(car.id)
-            alike = [
-                o.driver_code for o in cars
-                if o.id != car.id and p is not None and o.id in profiles
-                and similarity(p.hist, profiles[o.id].hist) > MAX_PROFILE_SIMILARITY
-            ]
-            out.append({"car_id": car.id, "code": car.driver_code, "learned": p is not None, "looks_like": alike})
-        return {"empty_track": store.empty_track_time(), "cars": out}
+            learned = car.id in (looks if gate else profiles)
+            same = [o.driver_code for o in cars if o.id != car.id and alike(car.id, o.id)]
+            out.append({"car_id": car.id, "code": car.driver_code, "learned": learned, "looks_like": same})
+        return {"empty_track": store.empty_track_time(), "cars": out, "mode": "gate" if gate else "color"}
 
     @app.get("/api/camera/colors")
     async def get_colors() -> dict:
@@ -361,9 +367,12 @@ def create_app(
             raise SessionError("Teach colors between sessions, not during one.")
         if store.empty_track_time() is None:
             raise SetupError("Take the empty track first: remove the cars and press Empty track.")
-        profile = await asyncio.to_thread(require_camera().learn_color, body.box)
-        store.save_color_profile(car_id, profile)
-        require_camera().colors_changed()
+        cam = require_camera()
+        if store.get_camera_settings().id_mode == "gate":
+            store.save_car_look(car_id, await asyncio.to_thread(cam.learn_look, body.box))  # LG-02
+        else:
+            store.save_color_profile(car_id, await asyncio.to_thread(cam.learn_color, body.box))
+        cam.colors_changed()
         return color_summary()
 
     @app.get("/api/camera/preview.mjpg")
@@ -405,8 +414,8 @@ def create_app(
         if live and not live["over"] and live["status"] != "ready":
             raise VideoTestError("Finish the running session first: the test would slow down live timing.")
         id_mode = body.id_mode or store.get_camera_settings().id_mode
-        profiles = store.get_color_profiles()
-        cars = [(c.tag_id, profiles[c.id]) for c in store.list_cars() if c.id in profiles]
+        learned = store.get_car_looks() if id_mode == "gate" else store.get_color_profiles()
+        cars = [(c.tag_id, learned[c.id]) for c in store.list_cars() if c.id in learned]
         return video.run(body.line_start, body.line_end, body.direction, body.tag_size_mm, id_mode, cars)
 
     @app.get("/api/video-test/status")
