@@ -50,7 +50,7 @@ def client(tmp_path):
     video = VideoTestService(tmp_path / "data" / "video-test")
     with TestClient(create_app(service, store, results, video)) as c:
         c.cars = {car.driver_code: car for car in cars}
-        c.tmp, c.scene, c.store = tmp_path, scene, store
+        c.tmp, c.scene, c.store, c.clock = tmp_path, scene, store, clock
         yield c
 
 
@@ -159,9 +159,12 @@ def test_color_laps_reach_the_session(client):
     time.sleep(0.2)
     for y in range(650, 60, -30):  # VER drives up across the line, through the light
         client.scene.frame = lamp(red_bull(carpet(), (640, y)), (640, 360))
+        client.clock.advance(0.04)
         time.sleep(0.02)
+    client.scene.frame = lamp(carpet(), (640, 360))
     end = time.monotonic() + 2
     while time.monotonic() < end:
+        client.clock.advance(0.05)  # camera frames are timed by the session clock
         status = client.get("/api/camera/status").json()
         if "3" in status["last_pass_frames"]:
             break

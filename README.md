@@ -205,7 +205,8 @@ black-and-white and can only use tags).
    reflects the cars, and put it across the middle of the image.
 2. Under **Car colors**, take every car out of the picture and press **Empty track**. From then on the
    app ignores anything that looks like the empty track, such as carpet tinted by a lamp.
-3. Put a car on the track, press **Learn** for it and drag a box around it on the image. Do the same for
+3. Put a car on the track, press **Learn** for it and drag a box around the part that differs most
+   between the cars (the rear wing worked best for a McLaren and a Red Bull). Do the same for
    each car. Take the empty track and teach again when the light changes or the camera moves.
 4. Cars that look alike to the camera (two McLarens) can't race together by color; the app says so.
 5. Set the **minimum lap time** below your fastest lap (on a small track about 1.5 s).

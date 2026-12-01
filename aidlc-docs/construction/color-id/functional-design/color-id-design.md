@@ -37,6 +37,7 @@ a time (/tmp/rec/live.mp4, 4496 frames) showed this. The user approved learning 
 - **CC-15** A group smaller than 0.2 of the learned car is ignored (spots, reflections).
 - **CC-16** Car colors shows which cars look alike to the camera. Deleting a car deletes its colors.
 - **CC-17** "Empty track" (Camera setup, Car colors) stores the whole picture with no cars, at 960 px wide (`data/empty-track.png`). From then on only colored pixels that differ from it count, in timing and in learning. Taken again whenever the light or the camera changes; a picture of another size is ignored with a message.
+- **CC-19** One pass, one car: when two different cars cross within 0.3 s and within 8% of the line's length of each other, they are one car named twice; the name read in more frames of the pass is kept (a tie keeps the first). Crossings are held 0.3 s for this; their times are unchanged.
 - **CC-18** Learning a car: press Learn for it, then drag a box around the car on the preview. The car's colors are the colored pixels inside the box that differ from the empty track. Learning needs the empty track first.
 
 ## Rules
@@ -70,6 +71,15 @@ A warm lamp at the finish line tinted the carpet orange-beige: about 49,000 pixe
 "colored" test, a car in the light mixed with it, and one car's passes were named NOR and VER in turn.
 Teaching VER again in that light learned the carpet, because learning took the largest colored piece.
 The user asked for the empty track and for drawing a box around the car (CC-17, CC-18).
+
+## Rear wing only (2026-11-30, user's test)
+I advised boxing the whole car. The user boxed only the rear wings, which differ most (papaya on the
+McLaren, navy with red on the Red Bull), and got about 95% right. Likely reasons: the blurred Red Bull
+body turns orange like the McLaren, so leaving it out of the profiles keeps them apart; and the shorter
+learned length keeps the grouping distance small. Remaining error: while VER stood still and NOR drove,
+one NOR pass also produced a VER crossing 0.03 s earlier (51.33 VER, 51.36 NOR), which started VER's
+first timed lap, so VER's real first crossing 17.6 s later showed a 17-second lap. CC-19 removes such
+doubles. Replaying the 19:33 recording with the wing profiles, CC-19 dropped both NOR copies of VER passes.
 
 ## Limits
 - Take the empty track and teach again when the light changes a lot (day to evening, lamps on or off) or the camera moves.

@@ -38,6 +38,7 @@ class TagDetection:
 class LineCrossing:
     event: CrossingEvent
     frames_seen: int
+    along: Optional[float] = None  # where on the line it crossed: 0 at the start, 1 at the end
 
 
 @dataclass
@@ -106,7 +107,9 @@ class LineCrossingDetector:
 
             new_side = _side_of(dist, self.band, track.side)
             if track.side is Side.NEGATIVE and new_side is Side.POSITIVE:  # CR-23
-                crossings.append(LineCrossing(self._event(tag_id, track, t), frames_seen=track.frames))
+                crossings.append(
+                    LineCrossing(self._event(tag_id, track, t), frames_seen=track.frames, along=self.line.projection(*det.center))
+                )
                 track.frames = 0
             track.side = new_side
             track.last_time = t

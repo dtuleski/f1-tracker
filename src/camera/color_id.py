@@ -31,7 +31,7 @@ import cv2
 import numpy as np
 
 from .geometry import Line
-from .line_crossing import TagDetection
+from .line_crossing import LineCrossing, TagDetection
 
 WORK_WIDTH = 960  # frames are scaled to this width first, so sizes don't depend on the resolution (CC-05)
 S_MIN, V_MIN = 90, 70  # colored: carpet, shadows and the dark navy fall below this
@@ -46,6 +46,8 @@ MAX_PROFILE_SIMILARITY = 0.7  # two cars more alike than this can't be told apar
 # Lit carpet keeps its hue and saturation; a car over it changes at least one of them.
 DIFF_HUE, DIFF_SAT, DIFF_VAL = 8, 45, 60
 MIN_LEARN_PIXELS = 300
+SAME_PASS_S = 0.3  # CC-19: two names crossing this close in time ...
+SAME_PASS_ALONG = 0.08  # ... and this close along the line (share of its length) are one car
 CARS_REFRESH_S = 1.0
 
 
@@ -171,6 +173,40 @@ def check_cars(cars: Iterable[tuple[str, Optional[ColorProfile]]]) -> None:
                 f"{a} and {b} look alike to the camera, so color can't tell them apart. "
                 "Race one of them, or use AprilTags."
             )
+
+
+class SamePassFilter:
+    """CC-19: one pass, one car. When a blurred car is named as two cars that cross at the same
+    time and place, keep the name read in more frames of the pass. Crossings are held for
+    SAME_PASS_S so a better reading can still replace them; their times are not changed."""
+
+    def __init__(self, window: float = SAME_PASS_S, along: float = SAME_PASS_ALONG) -> None:
+        self.window = window
+        self.along = along
+        self._pending: list[LineCrossing] = []
+
+    def _same_pass(self, a: LineCrossing, b: LineCrossing) -> bool:
+        if a.event.tag_id == b.event.tag_id or abs(a.event.time - b.event.time) > self.window:
+            return False
+        return a.along is None or b.along is None or abs(a.along - b.along) <= self.along
+
+    def update(self, crossings: Iterable[LineCrossing], now: float) -> list[LineCrossing]:
+        for c in crossings:
+            rival = next((p for p in self._pending if self._same_pass(p, c)), None)
+            if rival is None:
+                self._pending.append(c)
+            elif c.frames_seen > rival.frames_seen:
+                self._pending[self._pending.index(rival)] = c
+        ready = [p for p in self._pending if now - p.event.time > self.window]
+        self._pending = [p for p in self._pending if now - p.event.time <= self.window]
+        return ready
+
+    def flush(self) -> list[LineCrossing]:
+        ready, self._pending = self._pending, []
+        return ready
+
+    def clear(self) -> None:
+        self._pending = []
 
 
 class ColorDetector:

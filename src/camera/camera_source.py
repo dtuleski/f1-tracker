@@ -21,7 +21,15 @@ import numpy as np
 from race_engine import Car, Clock, SessionType
 
 from .capture import CameraError, FrameSource, OpenCVCamera
-from .color_id import ColorDetector, ColorProfile, ColorSetupError, empty_track_image, has_color, learn_profile
+from .color_id import (
+    ColorDetector,
+    ColorProfile,
+    ColorSetupError,
+    SamePassFilter,
+    empty_track_image,
+    has_color,
+    learn_profile,
+)
 from .detector import TagDetector, to_gray
 from .geometry import Line, line_from_settings, search_box
 from .line_crossing import LineCrossing, LineCrossingDetector, TagDetection
@@ -77,6 +85,7 @@ class CameraSource:
         self._detector = TagDetector()
         self._empty_track = empty_track
         self._color = ColorDetector(color_cars, empty_track=empty_track)
+        self._same_pass = SamePassFilter()
         self._mode_message = ""
         self._latest: Optional[tuple[np.ndarray, Optional[Line], tuple[int, int, int, int]]] = None
         self._crossings = LineCrossingDetector()
@@ -145,6 +154,7 @@ class CameraSource:
             self._settings = settings
             self._line = line_from_settings(settings, *self._size) if self._size else None
             self._crossings.configure(self._line)
+            self._same_pass.clear()
 
     def _latest_frame(self) -> np.ndarray:
         latest = self._latest
@@ -223,6 +233,8 @@ class CameraSource:
             self._mode_message = ""
         with self._lock:
             crossings = self._crossings.update(detections)
+            if color_mode:  # CC-19
+                crossings = self._same_pass.update(crossings, frame_time)
             elapsed_ms = (time.perf_counter() - started) * 1000
             self._frames += 1
             self._frame_times.append(frame_time)

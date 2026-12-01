@@ -199,3 +199,52 @@ def test_video_test_by_color_counts_and_has_no_tag_size():
     p = report["passes"][0]
     assert p["tag_id"] == 3 and p["read_pct"] == 100
     assert p["tag_px"] is None and p["fastest_read_m_s"] is None
+
+
+# ----- CC-19: one pass, one car ------------------------------------------------
+
+from camera.color_id import SamePassFilter  # noqa: E402
+from camera.line_crossing import LineCrossing  # noqa: E402
+from race_engine import CrossingEvent, Origin  # noqa: E402
+
+
+def crossing(tag, t, frames, along=0.5):
+    return LineCrossing(CrossingEvent(tag_id=tag, time=t, origin=Origin.CAMERA), frames_seen=frames, along=along)
+
+
+def test_one_car_named_twice_keeps_the_better_reading():
+    # Seen live on 2026-11-30: VER at 51.33 and NOR at 51.36 from the McLaren alone.
+    f = SamePassFilter()
+    assert f.update([crossing(3, 51.33, 2)], 51.33) == []
+    assert f.update([crossing(4, 51.36, 9)], 51.36) == []  # held: a better reading may still come
+    out = f.update([], 51.70)
+    assert [(c.event.tag_id, c.event.time) for c in out] == [(4, 51.36)]
+    # The first reading wins a tie, and nothing is left behind.
+    f.update([crossing(3, 60.0, 5), crossing(4, 60.1, 5)], 60.1)
+    assert [c.event.tag_id for c in f.update([], 61)] == [3]
+    assert f.flush() == []
+
+
+def test_two_cars_side_by_side_or_apart_both_count():
+    f = SamePassFilter()
+    got = f.update([crossing(3, 10.0, 5, along=0.3), crossing(4, 10.05, 5, along=0.7)], 10.05)  # side by side
+    got += f.update([crossing(3, 20.0, 5)], 20.0)
+    got += f.update([crossing(4, 20.5, 5)], 20.5)  # same place, half a second later
+    got += f.update([], 30) + f.flush()
+    assert sorted((c.event.tag_id, c.event.time) for c in got) == [(3, 10.0), (3, 20.0), (4, 10.05), (4, 20.5)]
+
+
+def test_live_camera_reports_one_car_per_pass():
+    clock = FakeClock(start=0.0)
+    cam = color_camera(clock)
+    events = []
+    cam.start(events.append)
+    # The pass is read as VER in the first frames and as NOR in the last ones.
+    for k in range(16):
+        t = 10 + k / 24
+        y = 650 - 900 * (t - 10)
+        frame = red_bull(carpet(), (640, y)) if k < 9 else mclaren(carpet(), (640, y))
+        cam.process_frame(frame, t)
+    for k in range(10):  # the track stays empty while the held crossing is decided
+        cam.process_frame(carpet(), 11 + k / 24)
+    assert len(events) == 1
