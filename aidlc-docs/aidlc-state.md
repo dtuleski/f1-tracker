@@ -47,7 +47,8 @@
 | Unit 2 App, UI and Simulation | 2 | Code Generation | Complete |
 | Unit 3 Camera and Tags | 3 | Functional Design, Code Generation | Complete (real camera test pending) |
 | Enhancement: Slow-motion video test | 4 | Requirements (minimal), Functional Design, Code Generation | Complete, tested on IMG_3374 |
-| Enhancement: Identify cars by color | 5 | Experiment, Functional Design, Code Generation, rework to learned colors | Complete; checked on a live recording, live race pending |
+| Enhancement: Identify cars by color | 5 | Experiment, Functional Design, Code Generation, rework to learned colors | Complete; live qualifying about 95% right with wing colors |
+| Enhancement: Average speed per car | 6 | Requirements (minimal), Design, Code Generation | Complete |
 
 - [x] NFR Requirements - EXECUTE (once)
 - [ ] NFR Design - SKIP

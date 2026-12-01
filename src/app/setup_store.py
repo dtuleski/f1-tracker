@@ -43,6 +43,7 @@ class Defaults:
     qualifying_minutes: float = DEFAULT_QUALIFYING_S / 60
     jump_start_penalty_s: float = DEFAULT_JUMP_START_PENALTY_S
     min_lap_time_s: float = DEFAULT_MIN_LAP_TIME_S
+    track_length_m: float = 0.0  # 0: not set, no speeds shown (SP-01)
 
 
 def _write_json(path: Path, data: Any) -> None:
@@ -86,6 +87,14 @@ def validate_car(car: Car) -> None:
         raise SetupError("Team color must look like #FF8000.")
     if not (0 <= car.tag_id <= MAX_TAG_ID):
         raise SetupError(f"Tag ID must be between 0 and {MAX_TAG_ID}.")
+
+
+MAX_TRACK_LENGTH_M = 1000.0
+
+
+def check_track_length(length_m: float) -> None:
+    if not (0 <= length_m <= MAX_TRACK_LENGTH_M):
+        raise SetupError(f"Track length must be between 0 and {MAX_TRACK_LENGTH_M:g} m (0 means not set).")
 
 
 class SetupStore:
@@ -151,9 +160,11 @@ class SetupStore:
             qualifying_minutes=float(base["qualifying_minutes"]),
             jump_start_penalty_s=float(base["jump_start_penalty_s"]),
             min_lap_time_s=float(base["min_lap_time_s"]),
+            track_length_m=float(base["track_length_m"]),
         )
 
     def save_defaults(self, defaults: Defaults) -> Defaults:
+        check_track_length(defaults.track_length_m)
         settings = self._settings()
         settings["defaults"] = asdict(defaults)
         self._save_settings(settings)

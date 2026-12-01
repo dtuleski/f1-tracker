@@ -259,10 +259,12 @@ async function loadSetup(kind) {
   if (kind === "qualifying") {
     $("quali-minutes").value = d.qualifying_minutes;
     $("quali-minlap").value = d.min_lap_time_s;
+    $("quali-length").value = d.track_length_m || 0;
   } else {
     $("race-laps").value = d.laps;
     $("race-penalty").value = d.jump_start_penalty_s;
     $("race-minlap").value = d.min_lap_time_s;
+    $("race-length").value = d.track_length_m || 0;
     refreshGrid();
   }
 }
@@ -302,10 +304,13 @@ $("quali-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const minutes = Number($("quali-minutes").value);
   const minLap = Number($("quali-minlap").value);
+  const length = Number($("quali-length").value) || 0;
   ui.stayHome = false;
-  const data = await act("POST", "/api/qualifying", { car_ids: pickedCars("qualifying"), minutes, min_lap_time_s: minLap });
+  const data = await act("POST", "/api/qualifying", {
+    car_ids: pickedCars("qualifying"), minutes, min_lap_time_s: minLap, track_length_m: length,
+  });
   if (data) {
-    saveDefaults({ qualifying_minutes: minutes, min_lap_time_s: minLap });
+    saveDefaults({ qualifying_minutes: minutes, min_lap_time_s: minLap, track_length_m: length });
     show("timing");
   }
 });
@@ -315,12 +320,14 @@ $("race-form").addEventListener("submit", async (event) => {
   const laps = Number($("race-laps").value);
   const penalty = Number($("race-penalty").value);
   const minLap = Number($("race-minlap").value);
+  const length = Number($("race-length").value) || 0;
   ui.stayHome = false;
   const data = await act("POST", "/api/race", {
     car_ids: pickedCars("race"), grid_order: ui.grid, laps, jump_start_penalty_s: penalty, min_lap_time_s: minLap,
+    track_length_m: length,
   });
   if (data) {
-    saveDefaults({ laps, jump_start_penalty_s: penalty, min_lap_time_s: minLap });
+    saveDefaults({ laps, jump_start_penalty_s: penalty, min_lap_time_s: minLap, track_length_m: length });
     show("timing");
   }
 });
@@ -331,6 +338,7 @@ function renderTiming() {
   const s = ui.server.session;
   if (!s) { show("home"); return; }
   const isRace = s.session_type === "race";
+  $("screen-timing").classList.toggle("no-speed", !(s.track_length_m > 0));
   $("t-session").textContent = isRace ? "Race" : "Qualifying";
   $("t-lap").textContent = s.lap_text;
   $("t-clock").textContent = s.clock;
@@ -360,6 +368,7 @@ function renderTiming() {
       el("td", { className: "key", text: String(r.laps) }),
       last,
       el("td", { text: r.best_lap, className: r.best_lap_purple ? "purple" : "" }),
+      el("td", { className: "speed-col", text: r.avg_speed }),
       el("td", { className: "key", text: r.dnf ? "DNF" : r.gap }),
       el("td", { text: r.interval }),
     ]);
@@ -809,6 +818,7 @@ function renderResults() {
       el("span", { text: `#${c.winner.number} ${c.winner.name}` }),
     ])
     : el("span", { text: "No classified finishers." }));
+  $("screen-results").classList.toggle("no-speed", !(s.track_length_m > 0));
   $("r-rows").replaceChildren(...c.rows.map((r) => el("tr", { "data-testid": `results-row-${r.position}` }, [
     el("td", { text: String(r.position) }),
     el("td", { text: String(r.number) }),
@@ -819,6 +829,7 @@ function renderResults() {
     el("td", { text: r.gap }),
     el("td", { text: r.penalty }),
     el("td", { text: r.best_lap }),
+    el("td", { className: "speed-col", text: r.avg_speed }),
   ])));
   $("r-fastest").textContent = c.fastest_lap ? `Fastest lap: ${c.fastest_lap.name} ${c.fastest_lap.time} (lap ${c.fastest_lap.lap})` : "";
   $("r-file").textContent = s.result_file ? `Saved as ${s.result_file}` : "";

@@ -116,6 +116,7 @@ time. That makes the rules easy to test, and the same log always gives the same 
 2. **Qualifying** (optional): pick cars and minutes, **Go to timing screen**, press `Space`.
 3. **Race**: pick cars, laps, jump start penalty and minimum lap time. The grid starts in the last qualifying order; use ▲ ▼ to change it. **Go to timing screen**, press `Space` for the lights.
 4. When the session ends, the results screen shows the winner, the classification with penalties and the fastest lap. The file is saved in `data/results/`.
+5. **Average speed**: enter the **Track length** in meters in Race or Qualifying setup, and the timing and results screens show each car's average speed in km/h (timed laps only; laps added by hand are left out). Leave it at 0 to hide speeds.
 
 ### Keyboard on the Timing Screen
 

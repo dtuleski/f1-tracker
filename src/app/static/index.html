@@ -94,6 +94,7 @@
       <fieldset><legend>Cars</legend><div id="quali-cars" class="picker" data-testid="qualifying-car-picker"></div></fieldset>
       <label>Length (minutes) <input id="quali-minutes" type="number" min="1" max="30" step="0.5" required data-testid="qualifying-minutes-input"></label>
       <label>Minimum lap time (seconds) <input id="quali-minlap" type="number" min="0.5" max="60" step="0.5" required data-testid="qualifying-min-lap-input"></label>
+      <label>Track length (meters, 0 = no speeds) <input id="quali-length" type="number" min="0" max="1000" step="0.01" data-testid="qualifying-track-length-input"></label>
       <div class="actions"><button type="submit" data-testid="qualifying-create-button">Go to timing screen</button></div>
     </form>
   </section>
@@ -110,6 +111,7 @@
       <label>Laps <input id="race-laps" type="number" min="1" max="100" required data-testid="race-laps-input"></label>
       <label>Jump start penalty (seconds) <input id="race-penalty" type="number" min="0" max="60" step="1" required data-testid="race-penalty-input"></label>
       <label>Minimum lap time (seconds) <input id="race-minlap" type="number" min="0.5" max="60" step="0.5" required data-testid="race-min-lap-input"></label>
+      <label>Track length (meters, 0 = no speeds) <input id="race-length" type="number" min="0" max="1000" step="0.01" data-testid="race-track-length-input"></label>
       <div class="actions"><button type="submit" data-testid="race-create-button">Go to timing screen</button></div>
     </form>
   </section>
@@ -249,7 +251,7 @@
     <div id="t-chequered" class="banner chequered hidden" data-testid="timing-chequered-flag"><span>CHEQUERED FLAG</span></div>
 
     <table class="tower" data-testid="timing-tower">
-      <thead><tr><th>P</th><th></th><th>No.</th><th>Driver</th><th>Laps</th><th>Last</th><th>Best</th><th>Gap</th><th>Int.</th></tr></thead>
+      <thead><tr><th>P</th><th></th><th>No.</th><th>Driver</th><th>Laps</th><th>Last</th><th>Best</th><th class="speed-col">Avg km/h</th><th>Gap</th><th>Int.</th></tr></thead>
       <tbody id="t-rows"></tbody>
     </table>
     <div id="t-fastest" class="fastest" data-testid="timing-fastest-lap"></div>
@@ -271,7 +273,7 @@
     <header class="topbar"><h1 id="r-title">Results</h1></header>
     <div id="r-winner" class="winner" data-testid="results-winner"></div>
     <table class="list results">
-      <thead><tr><th>P</th><th>No.</th><th>Driver</th><th>Team</th><th>Laps</th><th>Time</th><th>Gap</th><th>Penalty</th><th>Best</th></tr></thead>
+      <thead><tr><th>P</th><th>No.</th><th>Driver</th><th>Team</th><th>Laps</th><th>Time</th><th>Gap</th><th>Penalty</th><th>Best</th><th class="speed-col">Avg km/h</th></tr></thead>
       <tbody id="r-rows" data-testid="results-table"></tbody>
     </table>
     <p id="r-fastest" class="fastest" data-testid="results-fastest-lap"></p>

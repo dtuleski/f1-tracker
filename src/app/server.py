@@ -47,6 +47,7 @@ class DefaultsIn(BaseModel):
     qualifying_minutes: float
     jump_start_penalty_s: float
     min_lap_time_s: float
+    track_length_m: float = 0.0
 
 
 class RaceIn(BaseModel):
@@ -55,12 +56,14 @@ class RaceIn(BaseModel):
     laps: int
     jump_start_penalty_s: float
     min_lap_time_s: float
+    track_length_m: float = 0.0
 
 
 class QualifyingIn(BaseModel):
     car_ids: list[str]
     minutes: float
     min_lap_time_s: float
+    track_length_m: float = 0.0
 
 
 class CorrectIn(BaseModel):

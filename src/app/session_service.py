@@ -33,7 +33,7 @@ from race_engine.session_log import SessionLog, find_unfinished, read_log, recov
 from camera.color_id import ColorSetupError, check_cars
 
 from .crossing_source import CrossingSource
-from .setup_store import SetupStore
+from .setup_store import SetupError, SetupStore, check_track_length
 from .snapshot_view import session_view
 
 Sleep = Callable[[float], Awaitable[None]]
@@ -55,6 +55,7 @@ class ActiveSession:
     started_at: str
     closed: bool = False
     result_file: Optional[str] = None
+    track_length_m: float = 0.0
 
 
 class SessionService:
@@ -110,7 +111,11 @@ class SessionService:
         session = None
         if self._session and not self._session.closed:
             session = session_view(
-                self._session.engine, self.clock.now(), self._session.session_id, self._session.result_file
+                self._session.engine,
+                self.clock.now(),
+                self._session.session_id,
+                self._session.result_file,
+                self._session.track_length_m,
             )
         status = self.source.status()
         camera = self.sources.get("camera")
@@ -144,6 +149,13 @@ class SessionService:
             raise SessionError("Some picked cars are no longer in the garage.")
         return [garage[i] for i in car_ids]
 
+    @staticmethod
+    def _check_track_length(track_length_m: float) -> None:
+        try:
+            check_track_length(track_length_m)
+        except SetupError as e:
+            raise SessionError(str(e)) from e
+
     def _check_identification(self, cars: list[Car], source_kind: str) -> None:
         """CC-08: in color mode the camera must be able to tell the session's cars apart."""
         if source_kind != "camera" or self.store.get_camera_settings().id_mode != "color":
@@ -154,7 +166,7 @@ class SessionService:
         except ColorSetupError as e:
             raise SessionError(str(e)) from e
 
-    def _open(self, engine: RaceEngine, session_type: SessionType) -> dict[str, Any]:
+    def _open(self, engine: RaceEngine, session_type: SessionType, track_length_m: float = 0.0) -> dict[str, Any]:
         wall = self.clock.wall_time()
         session_id = f"{wall.strftime('%Y-%m-%d_%H-%M-%S')}_{session_type.value}"
         log = SessionLog.create(
@@ -167,6 +179,7 @@ class SessionService:
             by_tag={c.tag_id: c.id for c in engine.cars},
             log=log,
             started_at=wall.isoformat(),
+            track_length_m=track_length_m,
         )
         self._unknown_tags = set()
         self.notify()
@@ -179,8 +192,10 @@ class SessionService:
         laps: int,
         jump_start_penalty_s: float,
         min_lap_time_s: float,
+        track_length_m: float = 0.0,
     ) -> dict[str, Any]:
         self._require_no_running_session()
+        self._check_track_length(track_length_m)
         cars = self._cars(car_ids)
         self._check_identification(cars, self.source.kind)
         settings = RaceSettings(
@@ -194,10 +209,13 @@ class SessionService:
             engine = RaceEngine.new_race(settings, cars)
         except (ValidationError, EngineError) as e:
             raise SessionError(str(e)) from e
-        return self._open(engine, SessionType.RACE)
+        return self._open(engine, SessionType.RACE, track_length_m)
 
-    def create_qualifying(self, car_ids: list[str], minutes: float, min_lap_time_s: float) -> dict[str, Any]:
+    def create_qualifying(
+        self, car_ids: list[str], minutes: float, min_lap_time_s: float, track_length_m: float = 0.0
+    ) -> dict[str, Any]:
         self._require_no_running_session()
+        self._check_track_length(track_length_m)
         cars = self._cars(car_ids)
         self._check_identification(cars, self.source.kind)
         settings = QualifyingSettings(car_ids=tuple(car_ids), duration_s=minutes * 60, min_lap_time_s=min_lap_time_s)
@@ -205,7 +223,7 @@ class SessionService:
             engine = RaceEngine.new_qualifying(settings, cars)
         except (ValidationError, EngineError) as e:
             raise SessionError(str(e)) from e
-        return self._open(engine, SessionType.QUALIFYING)
+        return self._open(engine, SessionType.QUALIFYING, track_length_m)
 
     def default_grid(self, car_ids: list[str]) -> list[str]:
         """Latest qualifying order for these cars, then any others in the given order (BR-100)."""

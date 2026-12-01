@@ -6,13 +6,14 @@ prepared here.
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 from race_engine import (
     Car,
     Classification,
     ClassificationStatus,
     FastestLap,
+    Lap,
     RaceEngine,
     SessionSnapshot,
     SessionType,
@@ -43,7 +44,26 @@ def _fastest(fastest: Optional[FastestLap], cars: Mapping[str, Car]) -> Optional
     return {**_car_info(car), "time": format_lap_time(fastest.time), "lap": fastest.lap_number}
 
 
-def snapshot_view(snap: SessionSnapshot, cars: Mapping[str, Car], slots: Mapping[str, int]) -> dict[str, Any]:
+def average_speed_kmh(laps: Sequence[Lap], track_length_m: float) -> Optional[float]:
+    """SP-02: distance of the timed laps over their total time. Laps added by hand have no real
+    time, so they are left out."""
+    timed = [lap for lap in laps if not lap.manual and lap.time > 0]
+    if track_length_m <= 0 or not timed:
+        return None
+    return len(timed) * track_length_m / sum(lap.time for lap in timed) * 3.6
+
+
+def _speed_text(speed: Optional[float]) -> str:
+    return "" if speed is None else f"{speed:.1f}"
+
+
+def snapshot_view(
+    snap: SessionSnapshot,
+    cars: Mapping[str, Car],
+    slots: Mapping[str, int],
+    speeds: Optional[Mapping[str, Optional[float]]] = None,
+) -> dict[str, Any]:
+    speeds = speeds or {}
     rows = []
     for r in snap.rows:
         rows.append(
@@ -63,6 +83,7 @@ def snapshot_view(snap: SessionSnapshot, cars: Mapping[str, Car], slots: Mapping
                 "penalty": _penalty_text(r.penalty_s),
                 "finished": r.finished,
                 "dnf": r.dnf,
+                "avg_speed": _speed_text(speeds.get(r.car_id)),
             }
         )
     is_race = snap.session_type is SessionType.RACE
@@ -79,7 +100,10 @@ def snapshot_view(snap: SessionSnapshot, cars: Mapping[str, Car], slots: Mapping
     }
 
 
-def classification_view(c: Classification, cars: Mapping[str, Car]) -> dict[str, Any]:
+def classification_view(
+    c: Classification, cars: Mapping[str, Car], speeds: Optional[Mapping[str, Optional[float]]] = None
+) -> dict[str, Any]:
+    speeds = speeds or {}
     rows = []
     for r in c.rows:
         rows.append(
@@ -92,6 +116,7 @@ def classification_view(c: Classification, cars: Mapping[str, Car]) -> dict[str,
                 "gap": "DNF" if r.status is ClassificationStatus.DNF else format_gap(r.gap),
                 "penalty": _penalty_text(r.penalty_s),
                 "dnf": r.status is ClassificationStatus.DNF,
+                "avg_speed": _speed_text(speeds.get(r.car_id)),
             }
         )
     winner = cars[c.winner_car_id] if c.winner_car_id else None
@@ -107,17 +132,20 @@ def session_view(
     now: float,
     session_id: str,
     result_file: Optional[str] = None,
+    track_length_m: float = 0.0,
 ) -> dict[str, Any]:
     cars = {c.id: c for c in engine.cars}
     slots = {c.id: i + 1 for i, c in enumerate(engine.cars)}
     snap = engine.snapshot(now)
-    view = snapshot_view(snap, cars, slots)
+    speeds = {c.id: average_speed_kmh(engine.laps(c.id), track_length_m) for c in engine.cars}
+    view = snapshot_view(snap, cars, slots, speeds)
     view.update(
         {
             "session_id": session_id,
             "over": snap.status in (Status.FINISHED, Status.CANCELLED),
             "controls": [{"slot": slots[c.id], **_car_info(c)} for c in engine.cars],
-            "classification": classification_view(engine.classification(), cars)
+            "track_length_m": track_length_m,
+            "classification": classification_view(engine.classification(), cars, speeds)
             if snap.status is Status.FINISHED
             else None,
             "result_file": result_file,
