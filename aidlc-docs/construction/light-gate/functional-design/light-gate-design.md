@@ -18,6 +18,7 @@ Red Bull passes. The user approved a change of approach ("let's do it").
 - **LG-09** After a clear pass, the car's look moves 10% towards what was seen (slow light changes, blur).
 - **LG-10** Naming weighs each colour class by how much the learned cars differ in it, so colours all cars show (black, carpet smeared in by blur) don't drown the ones that tell them apart. A car must also be within 0.45 of its look overall, so colours no learned car has (a green box, hands) don't pass.
 - **LG-11** A session with the camera in light gate mode needs every car taught, and no two cars that look alike (difference under 0.12).
+- **LG-13** Cars touching side by side join into one wide shape. A shape wider than 1.6 learned car widths is cut where it is thinnest, but only if it narrows there to under 35% of its usual thickness and both parts are car-sized; a single car seen wide (at an angle, smeared) stays whole. Learned looks now also store the car's width (older looks use 0.4 x length).
 - **LG-12** The slow-motion video test can use the light gate; the clip's first frame is its empty track.
 
 ## Result on the recording (2026-12-01, 4320 frames, 24 fps)
@@ -32,6 +33,12 @@ Looks learned from one frame with both cars parked (box around each whole car).
 The one miss is a nose-to-tail pair crossing 0.1 s apart while the line was near the top of the picture,
 so the pair never showed its full length (LG-07 needs both cars in view). About 8 ms per frame including
 video decoding.
+
+## First live feedback (2026-12-01)
+Both cars parked apart at the line: each named correctly. Parked touching side by side: one shape, named
+once (NOR) between the cars, which led to LG-13. A first version without the narrow-gap check split single
+cars seen wide and made 2 false crossings on the recording; with it the recording is back to 20 of 21 and
+no extra. The status line showed "AprilTag" in light gate mode (display only); fixed.
 
 ## Limits
 - Needs a fresh empty track when the light or the camera changes.

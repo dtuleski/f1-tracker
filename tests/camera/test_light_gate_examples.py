@@ -155,3 +155,23 @@ def test_live_camera_in_gate_mode_reports_the_crossing():
     assert [e.tag_id for e in events] == [4]
     assert events[0].time == pytest.approx(nose_time(), abs=1 / FPS)
     assert cam.camera_status()["id_mode"] == "gate" and cam.preview_jpeg()[:2] == b"\xff\xd8"
+
+
+def test_two_cars_touching_side_by_side_both_count():
+    # Seen live: wheels touching, the two cars joined into one shape and were named once.
+    def touching(frame, centre):
+        x, y = centre
+        return red_bull(mclaren(frame, (x - 36, y)), (x + 36, y))  # wings 70 px wide: they touch
+
+    got = drive(gate(), pass_of(touching))
+    assert sorted(tag for _, tag in got) == [3, 4]
+    g = gate()
+    g.update(red_bull(mclaren(carpet(), (604, 360)), (676, 360)), 1.0, LINE)
+    assert sorted(d.tag_id for d in g.seen) == [3, 4]
+
+
+def test_learned_width_and_old_looks_without_it():
+    assert 45 < NOR.width < 60  # 70 px wide at 1280 is 52 px at 960
+    old = {k: v for k, v in NOR.to_dict().items() if k != "width"}
+    from camera.light_gate import CarLook
+    assert CarLook.from_dict(old).side_width == pytest.approx(0.4 * NOR.length)

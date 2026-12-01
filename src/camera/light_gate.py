@@ -47,6 +47,8 @@ MIN_PIXELS = 0.3  # a car shape has at least this part of the smallest learned c
 GONE_S = 0.3  # a pass is over when its shape has been gone this long
 MAX_PASS_S = 2.5  # longer at the line: hands or a crash, not a pass
 TWO_CARS = 1.6  # a shape this many car lengths long is two cars nose to tail
+SIDE_BY_SIDE = 1.6  # a shape this many car widths wide may be cars touching side by side (LG-13) ...
+NECK = 0.35  # ... if somewhere in the middle it is this thin compared with the rest
 MAX_DISTANCE = 0.45  # a car must look at least this much like its learned look overall (0 same, 1 nothing in common)
 FAR_FACTOR = 1.1  # with two or more: no further from the nearest car than this many times the gap between the cars
 MIN_DIFFERENCE = 0.12  # two learned cars must differ at least this much to be told apart
@@ -89,16 +91,26 @@ class CarLook:
     shares: tuple[float, ...]
     pixels: int  # car pixels at WORK_WIDTH
     length: float  # car length along the driving direction, at WORK_WIDTH
+    width: float = 0.0  # car width along the line, at WORK_WIDTH (0: not known, taken as 0.4 x length)
+
+    @property
+    def side_width(self) -> float:
+        return self.width if self.width > 0 else 0.4 * self.length
 
     def to_dict(self) -> dict:
-        return {"shares": [round(v, 5) for v in self.shares], "pixels": self.pixels, "length": round(self.length, 1)}
+        return {
+            "shares": [round(v, 5) for v in self.shares],
+            "pixels": self.pixels,
+            "length": round(self.length, 1),
+            "width": round(self.width, 1),
+        }
 
     @staticmethod
     def from_dict(d: dict) -> "CarLook":
         shares = tuple(float(v) for v in d["shares"])
         if len(shares) != N_CLASSES:
             raise ValueError("unknown car look format")
-        return CarLook(shares, int(d["pixels"]), float(d["length"]))
+        return CarLook(shares, int(d["pixels"]), float(d["length"]), float(d.get("width", 0.0)))
 
 
 def _scale(frame: np.ndarray) -> float:
@@ -152,10 +164,12 @@ def learn_look(
         )
     ys, xs = np.nonzero(car)
     nx, ny = line.normal()
-    along = (xs / scale) * nx + (ys / scale) * ny  # in full-frame pixels along the driving direction
-    length = float(np.percentile(along, 99) - np.percentile(along, 1)) * scale
+    ahead = (xs / scale) * nx + (ys / scale) * ny  # full-frame pixels along the driving direction
+    across = (xs / scale) * -ny + (ys / scale) * nx  # full-frame pixels along the line
+    length = float(np.percentile(ahead, 99) - np.percentile(ahead, 1)) * scale
+    width = float(np.percentile(across, 99) - np.percentile(across, 1)) * scale
     hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)[car]
-    return CarLook(tuple(color_shares(hsv).tolist()), pixels, max(length, 10.0))
+    return CarLook(tuple(color_shares(hsv).tolist()), pixels, max(length, 10.0), max(width, 5.0))
 
 
 def cars_alike(a: CarLook, b: CarLook) -> bool:
@@ -249,6 +263,7 @@ class LightGate:
         xs, ys = xs / scale, ys / scale  # full-frame pixels
         nx, ny = line.normal()
         self._dist = ((xs - line.ax) * nx + (ys - line.ay) * ny) * scale  # WORK_WIDTH pixels, + past the line
+        self._across = ((xs - line.ax) * -ny + (ys - line.ay) * nx) * scale  # WORK_WIDTH pixels along the line
         dx, dy = line.bx - line.ax, line.by - line.ay
         along = ((xs - line.ax) * dx + (ys - line.ay) * dy) / (dx * dx + dy * dy)
         reach = REACH_LENGTHS * self._car_length()
@@ -256,6 +271,32 @@ class LightGate:
         self._edge = float(self._dist[self._zone].max()) if self._zone.any() else 0.0
         self._geometry_key = key
         self._passes = []
+
+    def _car_width(self) -> float:
+        return float(np.mean([c.side_width for c in self._cars.values()])) if self._cars else 64.0
+
+    def _split_side_by_side(self, inside: np.ndarray, depth: int = 0) -> list[np.ndarray]:
+        """LG-13: cars touching side by side join into one wide shape; cut it where it is thinnest."""
+        car_w = self._car_width()
+        a = self._across[inside]
+        if depth >= 3 or a.max() - a.min() <= SIDE_BY_SIDE * car_w:
+            return [inside]
+        lo, hi = a.min() + 0.7 * car_w, a.max() - 0.7 * car_w
+        if hi <= lo:
+            return [inside]
+        edges = np.arange(lo, hi + 4, 4)
+        counts, _ = np.histogram(a, bins=edges)
+        everywhere, _ = np.histogram(a, bins=np.arange(a.min(), a.max() + 4, 4))
+        typical = float(np.median(everywhere[everywhere > 0]))
+        if counts.min() > NECK * typical:
+            return [inside]  # no narrow gap: one car seen wide (at an angle, or smeared)
+        cut = edges[int(np.argmin(counts))] + 2
+        left = inside & (self._across < cut)
+        right = inside & (self._across >= cut)
+        smallest = MIN_PIXELS * min(c.pixels for c in self._cars.values()) if self._cars else 0
+        if left.sum() < smallest or right.sum() < smallest:
+            return [inside]
+        return self._split_side_by_side(left, depth + 1) + self._split_side_by_side(right, depth + 1)
 
     def _car_length(self) -> float:
         return float(np.mean([c.length for c in self._cars.values()])) if self._cars else 160.0
@@ -319,12 +360,12 @@ class LightGate:
         for j in range(1, count):
             if stats[j, cv2.CC_STAT_AREA] < min_pixels:
                 continue
-            inside = (labels == j) & changed
-            n = int(inside.sum())
-            if n < min_pixels:
-                continue
-            d = self._dist[inside]
-            shapes.append((inside, n, d, (float(centres[j][0]), float(centres[j][1]))))
+            for inside in self._split_side_by_side((labels == j) & changed):
+                n = int(inside.sum())
+                if n < min_pixels:
+                    continue
+                ys, xs = np.nonzero(inside)
+                shapes.append((inside, n, self._dist[inside], (float(xs.mean()), float(ys.mean()))))
 
         out: list[LineCrossing] = []
         used: set[int] = set()

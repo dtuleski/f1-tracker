@@ -475,7 +475,7 @@ async function pollCamera() {
     s.width ? `Image: ${s.width}x${s.height} ${s.fourcc || ""}` : "",
     `Frame rate: ${s.fps_measured} fps`,
     s.processing_ms !== null ? `Detection: ${s.processing_ms} ms per frame` : "",
-    `Identifying cars by: ${s.id_mode === "color" ? "color" : "AprilTag"}`,
+    `Identifying cars by: ${{ color: "color", gate: "light gate" }[s.id_mode] || "AprilTag"}`,
     s.mode_message || "",
     s.has_line ? "" : "No line yet: tags are searched in the whole image and no laps are counted.",
   ].filter(Boolean);
