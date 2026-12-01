@@ -175,3 +175,19 @@ def test_learned_width_and_old_looks_without_it():
     old = {k: v for k, v in NOR.to_dict().items() if k != "width"}
     from camera.light_gate import CarLook
     assert CarLook.from_dict(old).side_width == pytest.approx(0.4 * NOR.length)
+
+
+def test_two_cars_pressed_together_without_a_gap_both_count():
+    # Bodies touching, wings overlapping: no narrow gap, but two cars wide with two different looks.
+    g = gate()
+    g.update(red_bull(mclaren(carpet(), (612, 360)), (668, 360)), 1.0, LINE)
+    assert sorted(d.tag_id for d in g.seen) == [3, 4]
+
+
+def test_one_car_seen_wide_stays_one():
+    g = gate()
+    smeared = carpet()
+    for dx in range(0, 60, 4):  # a car smeared sideways, about two widths wide
+        smeared = red_bull(smeared, (610 + dx, 360))
+    g.update(smeared, 1.0, LINE)
+    assert [d.tag_id for d in g.seen] == [3]

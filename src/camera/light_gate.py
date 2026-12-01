@@ -48,7 +48,8 @@ GONE_S = 0.3  # a pass is over when its shape has been gone this long
 MAX_PASS_S = 2.5  # longer at the line: hands or a crash, not a pass
 TWO_CARS = 1.6  # a shape this many car lengths long is two cars nose to tail
 SIDE_BY_SIDE = 1.6  # a shape this many car widths wide may be cars touching side by side (LG-13) ...
-NECK = 0.35  # ... if somewhere in the middle it is this thin compared with the rest
+NECK = 0.35  # ... if somewhere in the middle it is this thin compared with the rest,
+TWO_WIDE = (1.75, 2.6)  # ... or if it is about two cars wide and its two halves look like two different cars
 MAX_DISTANCE = 0.45  # a car must look at least this much like its learned look overall (0 same, 1 nothing in common)
 FAR_FACTOR = 1.1  # with two or more: no further from the nearest car than this many times the gap between the cars
 MIN_DIFFERENCE = 0.12  # two learned cars must differ at least this much to be told apart
@@ -275,7 +276,7 @@ class LightGate:
     def _car_width(self) -> float:
         return float(np.mean([c.side_width for c in self._cars.values()])) if self._cars else 64.0
 
-    def _split_side_by_side(self, inside: np.ndarray, depth: int = 0) -> list[np.ndarray]:
+    def _split_side_by_side(self, inside: np.ndarray, hsv: np.ndarray, depth: int = 0) -> list[np.ndarray]:
         """LG-13: cars touching side by side join into one wide shape; cut it where it is thinnest."""
         car_w = self._car_width()
         a = self._across[inside]
@@ -288,15 +289,23 @@ class LightGate:
         counts, _ = np.histogram(a, bins=edges)
         everywhere, _ = np.histogram(a, bins=np.arange(a.min(), a.max() + 4, 4))
         typical = float(np.median(everywhere[everywhere > 0]))
-        if counts.min() > NECK * typical:
-            return [inside]  # no narrow gap: one car seen wide (at an angle, or smeared)
         cut = edges[int(np.argmin(counts))] + 2
         left = inside & (self._across < cut)
         right = inside & (self._across >= cut)
         smallest = MIN_PIXELS * min(c.pixels for c in self._cars.values()) if self._cars else 0
         if left.sum() < smallest or right.sum() < smallest:
             return [inside]
-        return self._split_side_by_side(left, depth + 1) + self._split_side_by_side(right, depth + 1)
+        if counts.min() > NECK * typical:
+            # No clear gap (wheels pressed together). Split only if it is two cars wide and the two
+            # halves look like two different cars; a single car seen wide stays whole.
+            wide = (a.max() - a.min()) / car_w
+            if not (TWO_WIDE[0] <= wide <= TWO_WIDE[1]):
+                return [inside]
+            nl, fl, _ = self._nearest(color_shares(hsv[left]))
+            nr, fr, _ = self._nearest(color_shares(hsv[right]))
+            if nl is None or nr is None or nl == nr or fl > 1.0 or fr > 1.0:
+                return [inside]
+        return self._split_side_by_side(left, hsv, depth + 1) + self._split_side_by_side(right, hsv, depth + 1)
 
     def _car_length(self) -> float:
         return float(np.mean([c.length for c in self._cars.values()])) if self._cars else 160.0
@@ -360,7 +369,7 @@ class LightGate:
         for j in range(1, count):
             if stats[j, cv2.CC_STAT_AREA] < min_pixels:
                 continue
-            for inside in self._split_side_by_side((labels == j) & changed):
+            for inside in self._split_side_by_side((labels == j) & changed, hsv):
                 n = int(inside.sum())
                 if n < min_pixels:
                     continue
