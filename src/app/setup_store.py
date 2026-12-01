@@ -8,6 +8,7 @@ Files in the data folder:
 from __future__ import annotations
 
 import json
+import time as _time
 import os
 import re
 import uuid
@@ -197,6 +198,33 @@ class SetupStore:
         if car_id in settings.get("color_profiles", {}):
             del settings["color_profiles"][car_id]
             self._save_settings(settings)
+
+    # ----- empty track (CC-17) ---------------------------------------------
+
+    @property
+    def empty_track_file(self) -> Path:
+        return self.data_dir / "empty-track.png"
+
+    def save_empty_track(self, image) -> None:
+        import cv2
+
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.data_dir / "empty-track.tmp.png"
+        if not cv2.imwrite(str(tmp), image):
+            raise SetupError("The empty track picture could not be saved.")
+        os.replace(tmp, self.empty_track_file)
+
+    def get_empty_track(self):
+        import cv2
+
+        if not self.empty_track_file.exists():
+            return None
+        return cv2.imread(str(self.empty_track_file), cv2.IMREAD_COLOR)
+
+    def empty_track_time(self) -> Optional[str]:
+        if not self.empty_track_file.exists():
+            return None
+        return _time.strftime("%H:%M", _time.localtime(self.empty_track_file.stat().st_mtime))
 
     def get_last_qualifying_order(self) -> list[str]:
         return list(self._settings().get("last_qualifying_order", []))

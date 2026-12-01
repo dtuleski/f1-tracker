@@ -423,7 +423,7 @@ document.addEventListener("keydown", (event) => {
 
 // ----- camera setup ---------------------------------------------------------
 
-const cam = { timer: null, settings: null, pending: [], cars: [] };
+const cam = { timer: null, settings: null, pending: [], cars: [], learning: null, drag: null, dragged: false };
 
 async function enterCamera() {
   cam.cars = await api("GET", "/api/cars").catch(() => []);
@@ -443,6 +443,7 @@ async function enterCamera() {
 }
 
 function leaveCamera() {
+  stopLearning();
   clearInterval(cam.timer);
   cam.timer = null;
   $("camera-preview").removeAttribute("src");
@@ -486,6 +487,7 @@ async function pollCamera() {
 }
 
 $("camera-preview").addEventListener("click", (event) => {
+  if (cam.learning || cam.dragged) { cam.dragged = false; return; }  // that was a box for learning colors
   const img = event.currentTarget;
   const point = [event.offsetX / img.clientWidth, event.offsetY / img.clientHeight];
   cam.pending = cam.pending.length >= 2 ? [point] : cam.pending.concat([point]);
@@ -528,20 +530,77 @@ function renderIdHint() {
 
 $("camera-id-mode").addEventListener("change", () => saveCamera(false));
 
-function renderColors(list) {
+function renderColors(data) {
+  const list = data.cars;
+  $("camera-empty-text").textContent = data.empty_track
+    ? `Empty track taken at ${data.empty_track}.` : "Empty track not taken yet.";
   $("camera-colors").replaceChildren(...(list.length ? list.map((c) => el("li", {}, [
     el("span", { text: `${c.code}: ` }),
     el("span", { className: c.learned ? "seen" : "not-seen", text: c.learned ? "learned" : "not learned" }),
     el("span", { text: c.looks_like.length ? ` (looks like ${c.looks_like.join(", ")}: race only one of them)` : " " }),
     el("button", {
       className: "ghost", "data-testid": `camera-learn-${c.code}-button`, text: `Learn ${c.code}`,
-      onclick: async () => {
-        try { renderColors(await api("POST", `/api/camera/colors/${c.car_id}`)); toast(`Learned ${c.code}'s colors.`); }
-        catch (error) { toast(error.message); }
+      onclick: () => {
+        if (!data.empty_track) { toast("Take the empty track first: remove the cars and press Empty track."); return; }
+        cam.learning = { car_id: c.car_id, code: c.code };
+        $("camera-click-hint").textContent = `Drag a box around ${c.code} on the image. Esc cancels.`;
       },
     }),
   ])) : [el("li", { text: "No cars in the garage." })]));
 }
+
+function stopLearning() {
+  cam.learning = null;
+  cam.drag = null;
+  $("camera-box").classList.add("hidden");
+  $("camera-click-hint").textContent = "Click the start of the line on the image, then the end.";
+}
+
+function previewPoint(event) {
+  const r = $("camera-preview").getBoundingClientRect();
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  return [clamp((event.clientX - r.left) / r.width), clamp((event.clientY - r.top) / r.height)];
+}
+
+function drawBox(a, b) {
+  const box = $("camera-box");
+  const img = $("camera-preview");
+  box.style.left = `${Math.min(a[0], b[0]) * img.clientWidth}px`;
+  box.style.top = `${Math.min(a[1], b[1]) * img.clientHeight}px`;
+  box.style.width = `${Math.abs(a[0] - b[0]) * img.clientWidth}px`;
+  box.style.height = `${Math.abs(a[1] - b[1]) * img.clientHeight}px`;
+  box.classList.remove("hidden");
+}
+
+$("camera-preview").addEventListener("mousedown", (event) => {
+  if (!cam.learning) return;
+  event.preventDefault();
+  cam.drag = { start: previewPoint(event) };
+  drawBox(cam.drag.start, cam.drag.start);
+});
+window.addEventListener("mousemove", (event) => {
+  if (cam.drag) drawBox(cam.drag.start, previewPoint(event));
+});
+window.addEventListener("mouseup", async (event) => {
+  if (!cam.drag || !cam.learning) return;
+  const a = cam.drag.start, b = previewPoint(event), car = cam.learning;
+  cam.drag = null;
+  cam.dragged = true;
+  if (Math.abs(a[0] - b[0]) < 0.01 || Math.abs(a[1] - b[1]) < 0.01) { toast("Drag a box around the car."); return; }
+  try {
+    renderColors(await api("POST", `/api/camera/colors/${car.car_id}`, { box: [a[0], a[1], b[0], b[1]] }));
+    toast(`Learned ${car.code}'s colors.`);
+  } catch (error) { toast(error.message); }
+  stopLearning();
+});
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && cam.learning) stopLearning();
+});
+
+$("btn-camera-empty").addEventListener("click", async () => {
+  try { renderColors(await api("POST", "/api/camera/empty-track")); toast("Empty track taken."); }
+  catch (error) { toast(error.message); }
+});
 
 async function loadColors() {
   const list = await api("GET", "/api/camera/colors").catch(() => null);

@@ -21,7 +21,7 @@ import numpy as np
 from race_engine import Car, Clock, SessionType
 
 from .capture import CameraError, FrameSource, OpenCVCamera
-from .color_id import ColorDetector, ColorProfile, ColorSetupError, has_color, learn_profile
+from .color_id import ColorDetector, ColorProfile, ColorSetupError, empty_track_image, has_color, learn_profile
 from .detector import TagDetector, to_gray
 from .geometry import Line, line_from_settings, search_box
 from .line_crossing import LineCrossing, LineCrossingDetector, TagDetection
@@ -55,6 +55,7 @@ class CameraSource:
         make_frame_source: Callable[[int], FrameSource] = OpenCVCamera,
         labels: Callable[[], dict[int, str]] = dict,
         color_cars: Callable[[], Sequence[tuple[int, ColorProfile]]] = list,
+        empty_track: Callable[[], Optional[np.ndarray]] = lambda: None,
         preview_interval: float = PREVIEW_INTERVAL_S,
         reopen_interval: float = REOPEN_INTERVAL_S,
         fail_after: float = FAIL_AFTER_S,
@@ -74,7 +75,8 @@ class CameraSource:
         self._loop: Optional[asyncio.AbstractEventLoop] = None
 
         self._detector = TagDetector()
-        self._color = ColorDetector(color_cars)
+        self._empty_track = empty_track
+        self._color = ColorDetector(color_cars, empty_track=empty_track)
         self._mode_message = ""
         self._latest: Optional[tuple[np.ndarray, Optional[Line], tuple[int, int, int, int]]] = None
         self._crossings = LineCrossingDetector()
@@ -144,15 +146,25 @@ class CameraSource:
             self._line = line_from_settings(settings, *self._size) if self._size else None
             self._crossings.configure(self._line)
 
-    def learn_color(self) -> ColorProfile:
-        """CC-13: learn the colors of the one car on the line in the latest frame."""
+    def _latest_frame(self) -> np.ndarray:
         latest = self._latest
         if self._state != RUNNING or latest is None:
             raise ColorSetupError("Open the camera first.")
-        frame, line, box = latest
-        if line is None:
-            raise ColorSetupError("Place and save the start/finish line first.")
-        return learn_profile(frame, box, line)
+        return latest[0]
+
+    def learn_color(self, box: tuple[float, float, float, float]) -> ColorProfile:
+        """CC-18: learn a car's colors from the box drawn around it (fractions of the image)."""
+        frame = self._latest_frame()
+        h, w = frame.shape[:2]
+        fx0, fy0, fx1, fy1 = box
+        region = (int(min(fx0, fx1) * w), int(min(fy0, fy1) * h), int(max(fx0, fx1) * w), int(max(fy0, fy1) * h))
+        if region[2] - region[0] < 10 or region[3] - region[1] < 10:
+            raise ColorSetupError("Draw a bigger box around the car.")
+        return learn_profile(frame, region, self._empty_track())
+
+    def learn_empty_track(self) -> np.ndarray:
+        """CC-17: the latest frame, as the look of the empty track."""
+        return empty_track_image(self._latest_frame())
 
     def colors_changed(self) -> None:
         self._color.refresh()
@@ -203,7 +215,7 @@ class CameraSource:
         if color_mode:  # CC-03
             try:
                 detections = self._color.detect(frame, frame_time, box, line)
-                self._mode_message = ""
+                self._mode_message = self._color.warning
             except ColorSetupError as e:
                 detections, self._mode_message = [], str(e)
         else:

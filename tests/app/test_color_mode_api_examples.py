@@ -10,7 +10,7 @@ from app_helpers import NOR, PIA, make_service
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "camera"))
-from color_helpers import carpet, mclaren, red_bull  # noqa: E402
+from color_helpers import carpet, lamp, mclaren, red_bull  # noqa: E402
 
 from camera.camera_source import CameraSource  # noqa: E402
 from camera.capture import ScriptedFrames  # noqa: E402
@@ -44,6 +44,7 @@ def client(tmp_path):
         settings=store.get_camera_settings,
         make_frame_source=scene.source,
         color_cars=lambda: [(c.tag_id, p) for c in store.list_cars() if (p := store.get_color_profiles().get(c.id))],
+        empty_track=store.get_empty_track,
     )
     service.sources["camera"] = cam
     video = VideoTestService(tmp_path / "data" / "video-test")
@@ -66,14 +67,26 @@ def open_camera(client):
         time.sleep(0.02)
 
 
-def learn(client, code, frame):
+CAR_BOX = [590 / 1280, 260 / 720, 690 / 1280, 460 / 720]  # around a car at (640, 360)
+
+
+def show(client, frame):
     client.scene.frame = frame
     time.sleep(0.1)  # let the camera thread read the new scene
-    return client.post(f"/api/camera/colors/{client.cars[code].id}")
+
+
+def take_empty_track(client, frame=None):
+    show(client, carpet() if frame is None else frame)
+    return client.post("/api/camera/empty-track")
+
+
+def learn(client, code, frame, box=CAR_BOX):
+    show(client, frame)
+    return client.post(f"/api/camera/colors/{client.cars[code].id}", json={"box": box})
 
 
 def colors(client):
-    return {c["code"]: c for c in client.get("/api/camera/colors").json()}
+    return {c["code"]: c for c in client.get("/api/camera/colors").json()["cars"]}
 
 
 def test_mode_is_saved_and_the_camera_choice_is_kept(client):
@@ -88,14 +101,21 @@ def test_mode_is_saved_and_the_camera_choice_is_kept(client):
 
 def test_teaching_colors(client):
     assert not any(c["learned"] for c in colors(client).values())
-    r = client.post(f"/api/camera/colors/{client.cars['NOR'].id}")
+    assert client.get("/api/camera/colors").json()["empty_track"] is None
+    r = client.post("/api/camera/empty-track")
     assert r.status_code == 400 and "Open the camera" in r.json()["error"]
     put_settings(client, id_mode="color")
     open_camera(client)
-    assert learn(client, "NOR", carpet()).status_code == 400  # nothing on the line
+    r = learn(client, "NOR", mclaren(carpet(), (640, 360)))
+    assert r.status_code == 400 and "Take the empty track first" in r.json()["error"]
+    r = take_empty_track(client)
+    assert r.status_code == 200 and r.json()["empty_track"]
+    assert client.store.empty_track_file.exists()
+    assert learn(client, "NOR", carpet()).status_code == 400  # nothing in the box
+    assert learn(client, "NOR", mclaren(carpet(), (640, 360)), box=[0.5, 0.5, 0.501, 0.501]).status_code == 400  # too small
     assert learn(client, "NOR", mclaren(carpet(), (640, 360))).status_code == 200
     assert learn(client, "VER", red_bull(carpet(), (640, 360))).status_code == 200
-    c = learn(client, "PIA", mclaren(carpet(), (640, 360))).json()
+    c = learn(client, "PIA", mclaren(carpet(), (640, 360))).json()["cars"]
     by_code = {x["code"]: x for x in c}
     assert by_code["NOR"]["learned"] and by_code["VER"]["learned"] and by_code["PIA"]["learned"]
     assert by_code["PIA"]["looks_like"] == ["NOR"] and by_code["VER"]["looks_like"] == []
@@ -113,6 +133,7 @@ def start_camera_qualifying(client, codes):
 def test_color_session_needs_taught_cars_that_look_different(client):
     put_settings(client, id_mode="color")
     open_camera(client)
+    take_empty_track(client)
     assert client.post("/api/source", json={"kind": "camera"}).status_code == 200
     r = start_camera_qualifying(client, ["NOR", "VER"])
     assert r.status_code == 400 and "Teach NOR's colors" in r.json()["error"]
@@ -127,14 +148,17 @@ def test_color_session_needs_taught_cars_that_look_different(client):
 def test_color_laps_reach_the_session(client):
     put_settings(client, id_mode="color", direction=-1)  # cars drive up the image
     open_camera(client)
+    take_empty_track(client, lamp(carpet(), (640, 360)))  # a warm lamp lights the line
     learn(client, "NOR", mclaren(carpet(), (640, 360)))
     learn(client, "VER", red_bull(carpet(), (640, 360)))
     client.scene.frame = carpet()
     client.post("/api/source", json={"kind": "camera"})
     start_camera_qualifying(client, ["NOR", "VER"])
     client.post("/api/session/start")
-    for y in range(650, 60, -30):  # VER drives up across the line
-        client.scene.frame = red_bull(carpet(), (640, y))
+    client.scene.frame = lamp(carpet(), (640, 360))  # the lit carpet alone is no car (unit test checks this)
+    time.sleep(0.2)
+    for y in range(650, 60, -30):  # VER drives up across the line, through the light
+        client.scene.frame = lamp(red_bull(carpet(), (640, y)), (640, 360))
         time.sleep(0.02)
     end = time.monotonic() + 2
     while time.monotonic() < end:
@@ -162,7 +186,9 @@ def test_mode_and_colors_cant_change_during_a_session(client):
     r = put_settings(client, id_mode="color")
     assert r.status_code == 400 and "between sessions" in r.json()["error"]
     assert put_settings(client, line_start=[0.2, 0.5]).status_code == 200  # other changes still allowed
-    r = client.post(f"/api/camera/colors/{client.cars['NOR'].id}")
+    r = client.post(f"/api/camera/colors/{client.cars['NOR'].id}", json={"box": CAR_BOX})
+    assert r.status_code == 400 and "between sessions" in r.json()["error"]
+    r = client.post("/api/camera/empty-track")
     assert r.status_code == 400 and "between sessions" in r.json()["error"]
 
 
@@ -190,6 +216,7 @@ def test_video_test_uses_the_learned_colors(client):
     r = client.post("/api/video-test/run", json=run)
     assert r.status_code == 400 and "learned car colors" in r.json()["error"]
     open_camera(client)
+    take_empty_track(client)
     learn(client, "NOR", mclaren(carpet(), (640, 360)))
     learn(client, "VER", red_bull(carpet(), (640, 360)))
     r = client.post("/api/video-test/run", json=run)

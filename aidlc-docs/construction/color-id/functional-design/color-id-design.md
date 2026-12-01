@@ -36,13 +36,16 @@ a time (/tmp/rec/live.mp4, 4496 frames) showed this. The user approved learning 
 - **CC-14** Colored parts closer than 0.4 car lengths are one car, so one car is never reported as two.
 - **CC-15** A group smaller than 0.2 of the learned car is ignored (spots, reflections).
 - **CC-16** Car colors shows which cars look alike to the camera. Deleting a car deletes its colors.
+- **CC-17** "Empty track" (Camera setup, Car colors) stores the whole picture with no cars, at 960 px wide (`data/empty-track.png`). From then on only colored pixels that differ from it count, in timing and in learning. Taken again whenever the light or the camera changes; a picture of another size is ignored with a message.
+- **CC-18** Learning a car: press Learn for it, then drag a box around the car on the preview. The car's colors are the colored pixels inside the box that differ from the empty track. Learning needs the empty track first.
 
 ## Rules
 | Rule | Value | Why |
 |---|---|---|
 | Colored pixel | S at least 90, V at least 70 | Carpet, shadows and the navy fall below; an empty track has about 15 such pixels |
 | Hue profile | 30 bins of 6 hue steps, shares summing to 1 | |
-| Learning | the largest colored piece between the line ends, parts joined over 61 px | the car stands still; a tan object beside the track was larger but outside the line |
+| Learning | colored pixels inside the drawn box that differ from the empty track, at least 300 | the first version took the largest colored piece between the line ends and learned a warm-lit carpet patch as VER (2026-11-30) |
+| Differs from the empty track | hue moved more than 8, or saturation more than 45, or brightness more than 60 | a warm lamp tints the carpet but keeps its hue and saturation; a car changes at least one |
 | Car length | the longer side of the colored pixels' 2-98% spread | |
 | One car | parts within 0.4 x the shortest learned car length | 0.5 merged NOR and VER nose to tail on the slow-motion clip |
 | Match | histogram intersection at least 0.5 with the best profile | |
@@ -62,7 +65,14 @@ session code need no change.
 | Live iPhone, 30 fps, one car at a time | Built-in ranges | 6 VER, 5 NOR | 7 NOR copies of VER, plus VER at the wall |
 | Live iPhone | Learned colors | 6 VER, 5 NOR | 0 |
 
+## Change after the evening session (2026-11-30)
+A warm lamp at the finish line tinted the carpet orange-beige: about 49,000 pixels of carpet passed the
+"colored" test, a car in the light mixed with it, and one car's passes were named NOR and VER in turn.
+Teaching VER again in that light learned the carpet, because learning took the largest colored piece.
+The user asked for the empty track and for drawing a box around the car (CC-17, CC-18).
+
 ## Limits
-- Teach again when the light changes a lot (day to evening, lamps on or off).
+- Take the empty track and teach again when the light changes a lot (day to evening, lamps on or off) or the camera moves.
+- The iPhone changes its exposure by itself; if a big change makes the carpet look different from the empty track, take it again.
 - Two cars nose to tail closer than about 0.4 car lengths merge into one for those frames.
 - End the line at the track edges, not on a rail or wall that reflects the cars.

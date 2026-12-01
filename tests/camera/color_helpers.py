@@ -10,6 +10,24 @@ RED = (30, 30, 220)  # HSV about (0, 220, 220)
 NAVY = (60, 30, 20)  # too dark to count, like the real Red Bull blue
 YELLOW = (0, 215, 255)  # HSV about (25, 255, 255): neither papaya nor red
 BLACK = (20, 20, 20)
+WARM_LIT = (120, 170, 215)  # carpet under a warm lamp: HSV about (14, 112, 215), "colored" like papaya
+
+
+def lamp(frame: np.ndarray, center: tuple[int, int], radius: int = 160) -> np.ndarray:
+    """A warm lamp's spot on the carpet."""
+    import cv2
+
+    spot = frame.copy()
+    cv2.circle(spot, center, radius, WARM_LIT, -1)
+    keep = np.all(frame == CARPET, axis=2)  # light only the bare carpet; cars keep their colors
+    frame[keep] = spot[keep]
+    return frame
+
+
+def around(center: tuple[float, float], half_w: int = 50, half_h: int = 100) -> tuple[int, int, int, int]:
+    """A box drawn around a car at ``center`` (pixels)."""
+    x, y = int(center[0]), int(center[1])
+    return (x - half_w, y - half_h, x + half_w, y + half_h)
 
 
 def paint(frame: np.ndarray, y0: int, y1: int, x0: int, x1: int, color) -> None:

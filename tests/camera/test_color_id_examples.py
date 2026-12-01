@@ -2,18 +2,26 @@
 
 import numpy as np
 import pytest
-from color_helpers import H, W, carpet, mclaren, red_bull
+from color_helpers import H, W, around, carpet, lamp, mclaren, red_bull
 
 from camera.camera_source import CameraSource
-from camera.color_id import ColorDetector, ColorProfile, ColorSetupError, check_cars, learn_profile, similarity
+from camera.color_id import (
+    ColorDetector,
+    ColorProfile,
+    ColorSetupError,
+    check_cars,
+    empty_track_image,
+    learn_profile,
+    similarity,
+)
 from camera.geometry import Line
 from camera.settings import CameraSettings, CameraSettingsError
 from camera.video_test import analyze_frames
 from race_engine import FakeClock
 
 LINE = Line(100, 360, 1180, 360, -1)  # left to right across the middle; arrow up
-NOR_PROFILE = learn_profile(mclaren(carpet(), (640, 360)), line=LINE)
-VER_PROFILE = learn_profile(red_bull(carpet(), (640, 360)), line=LINE)
+NOR_PROFILE = learn_profile(mclaren(carpet(), (640, 360)), around((640, 360)))
+VER_PROFILE = learn_profile(red_bull(carpet(), (640, 360)), around((640, 360)))
 CARS = [(1, NOR_PROFILE), (3, VER_PROFILE)]
 
 
@@ -33,13 +41,46 @@ def test_learned_profiles_tell_the_cars_apart():
     assert ColorProfile.from_dict(NOR_PROFILE.to_dict()).hist == pytest.approx(NOR_PROFILE.hist, abs=1e-4)
 
 
-def test_learning_needs_a_colored_car_between_the_line_ends():
-    with pytest.raises(ColorSetupError, match="No colored car"):
-        learn_profile(carpet(), line=LINE)
-    with pytest.raises(ColorSetupError, match="No colored car"):
-        learn_profile(mclaren(carpet(), (1250, 360)), line=Line(100, 360, 900, 360))
+def test_learning_takes_only_what_is_in_the_box():
+    frame = red_bull(mclaren(carpet(), (400, 360)), (800, 360))
+    assert similarity(learn_profile(frame, around((400, 360))).hist, NOR_PROFILE.hist) > 0.9
+    assert similarity(learn_profile(frame, around((800, 360))).hist, VER_PROFILE.hist) > 0.9
+    with pytest.raises(ColorSetupError, match="too small or too dull"):
+        learn_profile(frame, around((640, 600)))  # empty carpet
     with pytest.raises(ColorSetupError, match="black-and-white"):
-        learn_profile(np.zeros((H, W), np.uint8), line=LINE)
+        learn_profile(np.zeros((H, W), np.uint8), around((640, 360)))
+
+
+def lit_track():
+    return lamp(carpet(), (640, 360))
+
+
+def test_empty_track_keeps_lit_carpet_out_of_learning():
+    # Without the empty track, a box that catches the lit carpet learns the carpet's color.
+    car_in_light = lamp(red_bull(carpet(), (640, 360)), (640, 360))
+    box = (500, 150, 780, 570)
+    polluted = learn_profile(car_in_light, box)
+    clean = learn_profile(car_in_light, box, empty_track_image(lit_track()))
+    assert similarity(clean.hist, VER_PROFILE.hist) > 0.85
+    assert similarity(polluted.hist, VER_PROFILE.hist) < similarity(clean.hist, VER_PROFILE.hist)
+    with pytest.raises(ColorSetupError, match="different from the empty track"):
+        learn_profile(lit_track(), box, empty_track_image(lit_track()))
+
+
+def test_empty_track_stops_lit_carpet_becoming_a_car():
+    empty = empty_track_image(lit_track())
+    with_empty = ColorDetector(lambda: CARS, empty_track=lambda: empty)
+    assert with_empty.detect(lit_track(), 1.0) == []
+    # A car driving through the light is still found, and only once.
+    got = found(with_empty.detect(lamp(mclaren(carpet(), (640, 360)), (640, 360)), 1.0))
+    assert set(got) == {1} and got[1] == pytest.approx((640, 360), abs=30)
+
+
+def test_empty_track_of_another_size_is_ignored_with_a_warning():
+    small = empty_track_image(carpet()[:, :640])
+    d = ColorDetector(lambda: CARS, empty_track=lambda: small)
+    assert set(found(d.detect(mclaren(carpet(), (640, 360)), 1.0))) == {1}
+    assert "take the empty track again" in d.warning
 
 
 def test_each_car_is_found_by_its_learned_colors():
@@ -147,7 +188,9 @@ def test_learning_from_the_camera_needs_it_open():
     cam = color_camera(FakeClock(start=0.0))
     cam.process_frame(mclaren(carpet(), (640, 360)), 1.0)
     with pytest.raises(ColorSetupError, match="Open the camera"):
-        cam.learn_color()
+        cam.learn_color((0.4, 0.3, 0.6, 0.7))
+    with pytest.raises(ColorSetupError, match="Open the camera"):
+        cam.learn_empty_track()
 
 
 def test_video_test_by_color_counts_and_has_no_tag_size():

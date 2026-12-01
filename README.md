@@ -203,10 +203,12 @@ black-and-white and can only use tags).
 
 1. Open the camera and save the line. End the line at the track edges, not on a wall or rail that
    reflects the cars, and put it across the middle of the image.
-2. Under **Car colors**, put one car alone on the line, keep your hands away and press **Learn** for it.
-   Do the same for each car. Teach again when the light changes.
-3. Cars that look alike to the camera (two McLarens) can't race together by color; the app says so.
-4. Set the **minimum lap time** below your fastest lap (on a small track about 1.5 s).
+2. Under **Car colors**, take every car out of the picture and press **Empty track**. From then on the
+   app ignores anything that looks like the empty track, such as carpet tinted by a lamp.
+3. Put a car on the track, press **Learn** for it and drag a box around it on the image. Do the same for
+   each car. Take the empty track and teach again when the light changes or the camera moves.
+4. Cars that look alike to the camera (two McLarens) can't race together by color; the app says so.
+5. Set the **minimum lap time** below your fastest lap (on a small track about 1.5 s).
 - The slow-motion video test uses the same choice, so you can compare both methods on one clip.
 
 ---

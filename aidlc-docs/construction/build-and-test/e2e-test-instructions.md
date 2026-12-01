@@ -30,7 +30,9 @@ Start with `./run.sh`, press **Full screen**.
 
 ## Part D: Color Mode (iPhone)
 - [ ] **Switch**: Camera setup, Identify cars by: Color. The camera number and the line stay the same; the preview turns color.
-- [ ] **Teach**: Car colors, put NOR alone on the line, Learn NOR; same for VER. Both show "learned".
+- [ ] **Empty track**: with no cars in the picture, press Empty track: "Empty track taken at ..." appears.
+- [ ] **Teach**: put NOR on the track, Learn NOR, drag a box around it; same for VER. Both show "learned". Esc cancels a box.
+- [ ] **Lamp**: with a lamp on the line and no car, nothing shows as "seen"; a car driving through the light is seen once.
 - [ ] **Seen**: hold NOR and VER under the camera: each shows "seen" with one green circle on the car (never two).
 - [ ] **Look-alikes refused**: teach PIA too; Car colors says PIA looks like NOR, and qualifying with NOR and PIA using the camera is refused.
 - [ ] **One car alone**: drive VER alone 5 laps: only VER gets laps. Then NOR alone.

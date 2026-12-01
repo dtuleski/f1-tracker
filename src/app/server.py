@@ -101,6 +101,10 @@ class CameraSettingsIn(BaseModel):
     id_mode: Optional[Literal["tag", "color"]] = None  # None keeps the saved choice
 
 
+class LearnColorIn(BaseModel):
+    box: tuple[float, float, float, float]  # x0, y0, x1, y1 as fractions of the image
+
+
 class VideoRunIn(BaseModel):
     line_start: Optional[tuple[float, float]] = None
     line_end: Optional[tuple[float, float]] = None
@@ -319,7 +323,7 @@ def create_app(
 
     # ----- learned car colors (CC-13, CC-16) ----------------------------
 
-    def color_summary() -> list[dict]:
+    def color_summary() -> dict:
         profiles = store.get_color_profiles()
         cars = store.list_cars()
         out = []
@@ -331,19 +335,30 @@ def create_app(
                 and similarity(p.hist, profiles[o.id].hist) > MAX_PROFILE_SIMILARITY
             ]
             out.append({"car_id": car.id, "code": car.driver_code, "learned": p is not None, "looks_like": alike})
-        return out
+        return {"empty_track": store.empty_track_time(), "cars": out}
 
     @app.get("/api/camera/colors")
-    async def get_colors() -> list[dict]:
+    async def get_colors() -> dict:
+        return color_summary()
+
+    @app.post("/api/camera/empty-track")
+    async def learn_empty_track() -> dict:
+        if service.session_running():
+            raise SessionError("Take the empty track between sessions, not during one.")
+        image = await asyncio.to_thread(require_camera().learn_empty_track)
+        store.save_empty_track(image)
+        require_camera().colors_changed()
         return color_summary()
 
     @app.post("/api/camera/colors/{car_id}")
-    async def learn_colors(car_id: str) -> list[dict]:
+    async def learn_colors(car_id: str, body: LearnColorIn) -> dict:
         if store.get_car(car_id) is None:
             raise SetupError("That car no longer exists.")
         if service.session_running():
             raise SessionError("Teach colors between sessions, not during one.")
-        profile = await asyncio.to_thread(require_camera().learn_color)
+        if store.empty_track_time() is None:
+            raise SetupError("Take the empty track first: remove the cars and press Empty track.")
+        profile = await asyncio.to_thread(require_camera().learn_color, body.box)
         store.save_color_profile(car_id, profile)
         require_camera().colors_changed()
         return color_summary()

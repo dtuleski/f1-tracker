@@ -122,7 +122,10 @@
     </header>
     <div class="camera-layout">
       <div class="camera-view">
-        <img id="camera-preview" alt="Camera preview" data-testid="camera-preview-image">
+        <div class="video-frame">
+          <img id="camera-preview" alt="Camera preview" draggable="false" data-testid="camera-preview-image">
+          <div id="camera-box" class="draw-box hidden" data-testid="camera-learn-box"></div>
+        </div>
         <p id="camera-click-hint" class="hint">Click the start of the line on the image, then the end.</p>
       </div>
       <div class="camera-side">
@@ -156,7 +159,9 @@
         </div>
         <div class="card">
           <h2>Car colors</h2>
-          <p class="hint">For color mode: put one car alone on the line, keep your hands away, then press Learn. Teach again if the light changes.</p>
+          <p class="hint">For color mode. 1: take every car out of the picture and press Empty track. 2: put a car on the track, press Learn for it, and drag a box around it on the image. Do both again when the light changes.</p>
+          <div class="actions"><button id="btn-camera-empty" data-testid="camera-empty-track-button">Empty track</button></div>
+          <p id="camera-empty-text" class="hint" data-testid="camera-empty-track-text"></p>
           <ul id="camera-colors" class="plain" data-testid="camera-colors-list"></ul>
         </div>
         <div class="card">

@@ -6,7 +6,7 @@ from hypothesis import strategies as st
 
 from camera.color_id import ColorDetector, learn_profile
 
-CARS = [(1, learn_profile(mclaren(carpet(), (640, 360)))), (3, learn_profile(red_bull(carpet(), (640, 360))))]
+CARS = [(1, learn_profile(mclaren(carpet(), (640, 360)), (590, 260, 690, 460))), (3, learn_profile(red_bull(carpet(), (640, 360)), (590, 260, 690, 460)))]
 
 
 @st.composite
