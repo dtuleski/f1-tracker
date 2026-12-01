@@ -93,10 +93,15 @@ screen** on the Home screen, and `Ctrl+C` in the terminal to stop.
 
 ```mermaid
 flowchart LR
-    CAM["USB camera"] --> DET["Tag detector"]
+    CAM["Camera: iPhone or USB"] --> MODE{"Identify cars by"}
+    MODE -->|AprilTag| DET["Tag detector"]
+    MODE -->|Color| COL["Color detector"]
+    EMPTY["Empty track and learned car colors"] --> COL
     DET --> LINE["Line crossing detector"]
+    COL --> LINE
+    LINE --> PASS["One pass, one car"]
     SIM["Simulator"] --> SES["Session service"]
-    LINE --> SES
+    PASS --> SES
     SES --> ENG["Race engine"]
     ENG --> SES
     SES --> WEB["Local web server"]
@@ -105,11 +110,14 @@ flowchart LR
     SES --> FILES["Results and session log"]
 ```
 
-1. The **camera** sends 1280x800 frames. The **tag detector** looks for AprilTags only in a strip around the start/finish line, which keeps each frame to a couple of milliseconds.
-2. The **line crossing detector** follows each tag from frame to frame and reports "car with tag X crossed at time T" once per pass, in the driving direction.
-3. The **simulator** sends the same messages, so the rest of the app can't tell the difference.
-4. The **race engine** keeps a log of every event (lights, crossings, corrections, DNFs) and recalculates the standings from it. A correction is just one more event, so positions, gaps, colors and the chequered flag always stay consistent.
-5. The **web server** pushes the standings to the browser after every event, about 10 times a second during a session.
+1. The **camera** sends its frames (1280x720 from an iPhone, up to 1280x800 from the Arducam). Camera setup chooses how cars are identified.
+2. **By AprilTag**: the **tag detector** looks for tags only in a strip around the start/finish line, which keeps each frame to a few milliseconds.
+3. **By color**: the **color detector** keeps only the colored pixels that differ from the **empty track** picture, so carpet, shadows and lamp light are ignored. Colored parts close together are one car, named after the **learned car colors** (taught by drawing a box around each car) that match best. Blurred cars still keep their colors, which is why this works where tags fail.
+4. The **line crossing detector** follows each car from frame to frame and reports "car X crossed at time T" once per pass, in the driving direction, timed to the moment it was on the line.
+5. **One pass, one car**: in color mode, if a blurred car is named as two cars crossing at the same time and place, only the name read in more frames is kept.
+6. The **simulator** sends the same messages, so the rest of the app can't tell the difference.
+7. The **race engine** keeps a log of every event (lights, crossings, corrections, DNFs) and recalculates the standings from it. A correction is just one more event, so positions, gaps, colors and the chequered flag always stay consistent.
+8. The **web server** pushes the standings (with average speeds when a track length is set) to the browser after every event, about 10 times a second during a session.
 
 The race engine uses only the Python standard library and never reads a clock: every event carries its
 time. That makes the rules easy to test, and the same log always gives the same result.
