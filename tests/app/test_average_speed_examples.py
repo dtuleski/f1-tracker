@@ -1,4 +1,4 @@
-"""Example-based tests for average speed per car (SP-01 to SP-04)."""
+"""Example-based tests for speed per lap (SP-01 to SP-04)."""
 
 import asyncio
 
@@ -9,32 +9,40 @@ from fastapi.testclient import TestClient
 from race_engine import Lap
 from app.server import create_app
 from app.setup_store import Defaults, SetupError
-from app.snapshot_view import average_speed_kmh
+from app.snapshot_view import lap_speed_kmh, lap_speeds
 
 
-def test_average_speed_is_distance_over_time():
-    laps = [Lap(1, 0.0, 5.0, True), Lap(2, 5.0, 9.0, True)]  # 2 laps of 7.2 m in 9 s
-    assert average_speed_kmh(laps, 7.2) == pytest.approx(2 * 7.2 / 9 * 3.6)
+def test_lap_speed_is_track_length_over_lap_time():
+    assert lap_speed_kmh(Lap(1, 0.0, 4.0, True), 7.2) == pytest.approx(7.2 / 4.0 * 3.6)
 
 
 def test_hand_added_laps_and_no_length_give_no_speed():
     timed, manual = Lap(1, 0.0, 4.0, True), Lap(2, 4.0, 4.0, False, manual=True)
-    assert average_speed_kmh([timed, manual], 8.0) == pytest.approx(8.0 / 4.0 * 3.6)
-    assert average_speed_kmh([manual], 8.0) is None
-    assert average_speed_kmh([timed], 0.0) is None
-    assert average_speed_kmh([], 8.0) is None
+    assert lap_speed_kmh(manual, 8.0) is None
+    assert lap_speed_kmh(timed, 0.0) is None
+    assert lap_speed_kmh(None, 8.0) is None
+    assert lap_speeds([timed, manual], 8.0) == (None, pytest.approx(8.0 / 4.0 * 3.6))  # last lap by hand
+    assert lap_speeds([], 8.0) == (None, None)
 
 
-def test_qualifying_shows_each_cars_average(tmp_path):
+def test_last_and_best_lap_speeds():
+    laps = [Lap(1, 0.0, 5.0, True), Lap(2, 5.0, 9.0, True), Lap(3, 9.0, 14.0, True)]
+    last, best = lap_speeds(laps, 10.0)
+    assert last == pytest.approx(10 / 5 * 3.6) and best == pytest.approx(10 / 4 * 3.6)
+
+
+def test_timing_screen_shows_the_last_laps_speed(tmp_path):
     service, clock, store, results, (nor, pia) = make_service(tmp_path)
     service.create_qualifying([nor.id, pia.id], minutes=1, min_lap_time_s=1, track_length_m=10.0)
     asyncio.run(service.start())
-    for t, slot in ((1.0, 1), (2.0, 2), (6.0, 1), (10.0, 1)):
+    for t, slot in ((1.0, 1), (2.0, 2), (6.0, 1)):
         clock.set(1000.0 + t)
         service.sim_key(slot)
-    # NOR: 2 laps (5 s and 4 s) of 10 m -> 20 m in 9 s = 8.0 km/h; PIA: no lap yet.
-    assert row(service, "NOR")["avg_speed"] == "8.0"
-    assert row(service, "PIA")["avg_speed"] == ""
+    assert row(service, "NOR")["lap_speed"] == "7.2"  # 10 m in 5 s
+    clock.set(1010.0)
+    service.sim_key(1)
+    assert row(service, "NOR")["lap_speed"] == "9.0"  # next lap: 10 m in 4 s
+    assert row(service, "PIA")["lap_speed"] == ""
     assert service.state()["session"]["track_length_m"] == 10.0
 
 
@@ -51,8 +59,8 @@ def test_track_length_is_saved_and_checked(tmp_path):
         })
         assert r.status_code == 400 and "Track length" in r.json()["error"]
         r = client.post("/api/qualifying", json={"car_ids": [nor.id], "minutes": 1, "min_lap_time_s": 1})
-        assert r.status_code == 200 and r.json()["session"]["track_length_m"] == 0.0  # no length: no speeds
-        assert all(x["avg_speed"] == "" for x in r.json()["session"]["rows"])
+        assert r.status_code == 200 and r.json()["session"]["track_length_m"] == 0.0
+        assert all(x["lap_speed"] == "" for x in r.json()["session"]["rows"])
 
 
 def test_page_has_speed_controls(tmp_path):
@@ -61,4 +69,4 @@ def test_page_has_speed_controls(tmp_path):
         html = client.get("/").text
     for test_id in ("race-track-length-input", "qualifying-track-length-input"):
         assert f'data-testid="{test_id}"' in html
-    assert html.count('class="speed-col">Avg km/h') == 2
+    assert 'class="speed-col">Lap km/h' in html and 'class="speed-col">Best lap km/h' in html

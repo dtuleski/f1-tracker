@@ -44,13 +44,18 @@ def _fastest(fastest: Optional[FastestLap], cars: Mapping[str, Car]) -> Optional
     return {**_car_info(car), "time": format_lap_time(fastest.time), "lap": fastest.lap_number}
 
 
-def average_speed_kmh(laps: Sequence[Lap], track_length_m: float) -> Optional[float]:
-    """SP-02: distance of the timed laps over their total time. Laps added by hand have no real
-    time, so they are left out."""
-    timed = [lap for lap in laps if not lap.manual and lap.time > 0]
-    if track_length_m <= 0 or not timed:
+def lap_speed_kmh(lap: Optional[Lap], track_length_m: float) -> Optional[float]:
+    """SP-02: average speed over one lap. A lap added by hand has no real time, so no speed."""
+    if lap is None or lap.manual or lap.time <= 0 or track_length_m <= 0:
         return None
-    return len(timed) * track_length_m / sum(lap.time for lap in timed) * 3.6
+    return track_length_m / lap.time * 3.6
+
+
+def lap_speeds(laps: Sequence[Lap], track_length_m: float) -> tuple[Optional[float], Optional[float]]:
+    """(speed of the last lap, speed of the fastest timed lap)."""
+    speeds = [v for v in (lap_speed_kmh(lap, track_length_m) for lap in laps) if v is not None]
+    last = lap_speed_kmh(laps[-1], track_length_m) if laps else None
+    return last, (max(speeds) if speeds else None)
 
 
 def _speed_text(speed: Optional[float]) -> str:
@@ -61,7 +66,7 @@ def snapshot_view(
     snap: SessionSnapshot,
     cars: Mapping[str, Car],
     slots: Mapping[str, int],
-    speeds: Optional[Mapping[str, Optional[float]]] = None,
+    speeds: Optional[Mapping[str, tuple[Optional[float], Optional[float]]]] = None,
 ) -> dict[str, Any]:
     speeds = speeds or {}
     rows = []
@@ -83,7 +88,7 @@ def snapshot_view(
                 "penalty": _penalty_text(r.penalty_s),
                 "finished": r.finished,
                 "dnf": r.dnf,
-                "avg_speed": _speed_text(speeds.get(r.car_id)),
+                "lap_speed": _speed_text(speeds.get(r.car_id, (None, None))[0]),
             }
         )
     is_race = snap.session_type is SessionType.RACE
@@ -101,7 +106,7 @@ def snapshot_view(
 
 
 def classification_view(
-    c: Classification, cars: Mapping[str, Car], speeds: Optional[Mapping[str, Optional[float]]] = None
+    c: Classification, cars: Mapping[str, Car], speeds: Optional[Mapping[str, tuple[Optional[float], Optional[float]]]] = None
 ) -> dict[str, Any]:
     speeds = speeds or {}
     rows = []
@@ -116,7 +121,7 @@ def classification_view(
                 "gap": "DNF" if r.status is ClassificationStatus.DNF else format_gap(r.gap),
                 "penalty": _penalty_text(r.penalty_s),
                 "dnf": r.status is ClassificationStatus.DNF,
-                "avg_speed": _speed_text(speeds.get(r.car_id)),
+                "best_speed": _speed_text(speeds.get(r.car_id, (None, None))[1]),
             }
         )
     winner = cars[c.winner_car_id] if c.winner_car_id else None
@@ -137,7 +142,7 @@ def session_view(
     cars = {c.id: c for c in engine.cars}
     slots = {c.id: i + 1 for i, c in enumerate(engine.cars)}
     snap = engine.snapshot(now)
-    speeds = {c.id: average_speed_kmh(engine.laps(c.id), track_length_m) for c in engine.cars}
+    speeds = {c.id: lap_speeds(engine.laps(c.id), track_length_m) for c in engine.cars}
     view = snapshot_view(snap, cars, slots, speeds)
     view.update(
         {

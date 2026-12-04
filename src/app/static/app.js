@@ -368,7 +368,7 @@ function renderTiming() {
       el("td", { className: "key", text: String(r.laps) }),
       last,
       el("td", { text: r.best_lap, className: r.best_lap_purple ? "purple" : "" }),
-      el("td", { className: "speed-col", text: r.avg_speed }),
+      el("td", { className: "speed-col", text: r.lap_speed }),
       el("td", { className: "key", text: r.dnf ? "DNF" : r.gap }),
       el("td", { text: r.interval }),
     ]);
@@ -832,7 +832,7 @@ function renderResults() {
     el("td", { text: r.gap }),
     el("td", { text: r.penalty }),
     el("td", { text: r.best_lap }),
-    el("td", { className: "speed-col", text: r.avg_speed }),
+    el("td", { className: "speed-col", text: r.best_speed }),
   ])));
   $("r-fastest").textContent = c.fastest_lap ? `Fastest lap: ${c.fastest_lap.name} ${c.fastest_lap.time} (lap ${c.fastest_lap.lap})` : "";
   $("r-file").textContent = s.result_file ? `Saved as ${s.result_file}` : "";

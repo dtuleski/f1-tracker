@@ -5,7 +5,7 @@
 I built this to race RC F1 cars at home with my son. An overhead camera watches the start/finish line
 and recognises each car, either by a small AprilTag card on top or by the car's own colors, and the
 MacBook screen becomes an F1 timing wall: five red start lights, a live timing tower with gaps, purple
-and green lap times and average speeds, the FINAL LAP banner, the chequered flag and a results screen.
+and green lap times and lap speeds, the FINAL LAP banner, the chequered flag and a results screen.
 
 No Raspberry Pi, no extra screen, no cloud: one MacBook, one camera, one command to start.
 
@@ -27,7 +27,7 @@ No Raspberry Pi, no extra screen, no cloud: one MacBook, one camera, one command
 - **DNF** and **End session** with a confirm step.
 
 **Timing tower**
-- Position, team color, number, driver code, laps, last lap, best lap, average speed (km/h), gap to leader and interval.
+- Position, team color, number, driver code, laps, last lap, best lap, last lap speed (km/h), gap to leader and interval.
 - Gaps measured at the line, `+1 LAP` for lapped cars.
 - Purple for the fastest lap of the session, green for a personal best.
 - Sized to read from 2 to 4 m on a 13" MacBook screen.
@@ -49,7 +49,7 @@ No Raspberry Pi, no extra screen, no cloud: one MacBook, one camera, one command
 - **Garage** for up to 4 cars (number, driver, 3-letter code, team, team color, tag ID).
 - **Camera setup** screen: live image, click two points to place the line, an arrow for the driving direction, measured frame rate, a "seen / not seen" check per car, AprilTag or color, Empty track and car colors.
 - **Printable tag sheet** at true size in millimetres.
-- **Track length** in race and qualifying setup for average speeds.
+- **Track length** in race and qualifying setup for lap speeds.
 - **Slow-motion video test**: run an iPhone Slo-mo clip through the same detection code and get a report per pass.
 
 ---
@@ -122,7 +122,7 @@ flowchart LR
 6. **One pass, one car**: in color mode, if a blurred car is named as two cars crossing at the same time and place, only the name read in more frames is kept.
 7. The **simulator** sends the same messages, so the rest of the app can't tell the difference.
 8. The **race engine** keeps a log of every event (lights, crossings, corrections, DNFs) and recalculates the standings from it. A correction is just one more event, so positions, gaps, colors and the chequered flag always stay consistent.
-9. The **web server** pushes the standings (with average speeds when a track length is set) to the browser after every event, about 10 times a second during a session.
+9. The **web server** pushes the standings (with lap speeds when a track length is set) to the browser after every event, about 10 times a second during a session.
 
 The race engine uses only the Python standard library and never reads a clock: every event carries its
 time. That makes the rules easy to test, and the same log always gives the same result.
@@ -135,7 +135,7 @@ time. That makes the rules easy to test, and the same log always gives the same 
 2. **Qualifying** (optional): pick cars and minutes, **Go to timing screen**, press `Space`.
 3. **Race**: pick cars, laps, jump start penalty and minimum lap time. The grid starts in the last qualifying order; use ▲ ▼ to change it. **Go to timing screen**, press `Space` for the lights.
 4. When the session ends, the results screen shows the winner, the classification with penalties and the fastest lap. The file is saved in `data/results/`.
-5. **Average speed**: enter the **Track length** in meters in Race or Qualifying setup, and the timing and results screens show each car's average speed in km/h (timed laps only; laps added by hand are left out). Leave it at 0 to hide speeds.
+5. **Lap speed**: enter the **Track length** in meters in Race or Qualifying setup. The timing screen shows the speed of each car's last lap and the results screen the speed of its fastest lap, in km/h (laps added by hand have none). Leave it at 0 to hide speeds.
 
 ### Keyboard on the Timing Screen
 
@@ -308,7 +308,7 @@ app, camera), each with its own design, code and tests. Everything is in [`aidlc
 - [Application design](aidlc-docs/inception/application-design/application-design.md)
 - [Race engine rules](aidlc-docs/construction/race-engine/functional-design/business-rules.md) and [camera rules](aidlc-docs/construction/camera/functional-design/business-rules.md)
 - [Build and test instructions](aidlc-docs/construction/build-and-test/), including a [race-day checklist](aidlc-docs/construction/build-and-test/e2e-test-instructions.md)
-- Later additions, each with the measurements behind it: [light gate](aidlc-docs/construction/light-gate/functional-design/light-gate-design.md), [identify cars by color](aidlc-docs/construction/color-id/functional-design/color-id-design.md), [slow-motion video test](aidlc-docs/construction/video-test/functional-design/video-test-design.md), [average speed](aidlc-docs/construction/average-speed/average-speed-design.md)
+- Later additions, each with the measurements behind it: [light gate](aidlc-docs/construction/light-gate/functional-design/light-gate-design.md), [identify cars by color](aidlc-docs/construction/color-id/functional-design/color-id-design.md), [slow-motion video test](aidlc-docs/construction/video-test/functional-design/video-test-design.md), [lap speed](aidlc-docs/construction/average-speed/average-speed-design.md)
 
 ---
 
