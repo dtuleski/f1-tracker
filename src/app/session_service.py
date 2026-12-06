@@ -33,6 +33,7 @@ from race_engine.session_log import SessionLog, find_unfinished, read_log, recov
 from camera.color_id import ColorSetupError, check_cars
 from camera.light_gate import check_looks
 
+from .commentary import Commentator
 from .crossing_source import CrossingSource
 from .setup_store import SetupError, SetupStore, check_track_length
 from .snapshot_view import session_view
@@ -57,6 +58,7 @@ class ActiveSession:
     closed: bool = False
     result_file: Optional[str] = None
     track_length_m: float = 0.0
+    commentator: Optional[Commentator] = None
 
 
 class SessionService:
@@ -118,6 +120,8 @@ class SessionService:
                 self._session.result_file,
                 self._session.track_length_m,
             )
+            commentator = self._session.commentator
+            session["commentary"] = commentator.recent() if commentator else []
         status = self.source.status()
         camera = self.sources.get("camera")
         return {
@@ -132,7 +136,23 @@ class SessionService:
     def _is_current_log(self, path: Path) -> bool:
         return self._session is not None and self._session.log.path == path
 
+    def _commentate(self) -> None:
+        """RC-02: let the commentator see the latest standings before they are sent out."""
+        session = self._session
+        if session is None or session.closed or session.commentator is None:
+            return
+        engine = session.engine
+        now = self.clock.now()
+        try:
+            snap = engine.snapshot(now)
+            laps = {c.id: engine.laps(c.id) for c in engine.cars}
+            classification = engine.classification() if snap.status is Status.FINISHED else None
+            session.commentator.observe(snap, laps, now, classification)
+        except Exception:  # commentary must never stop the timing
+            pass
+
     def notify(self) -> None:
+        self._commentate()
         state = self.state()
         for subscriber in list(self._subscribers):
             subscriber(state)
@@ -185,6 +205,15 @@ class SessionService:
             log=log,
             started_at=wall.isoformat(),
             track_length_m=track_length_m,
+            commentator=Commentator(
+                engine.cars,
+                session_type,
+                total_laps=getattr(engine.settings, "laps", None),
+                duration_s=getattr(engine.settings, "duration_s", None),
+                jump_start_penalty_s=getattr(engine.settings, "jump_start_penalty_s", 5.0),
+                track_length_m=track_length_m,
+                rng=random.Random(session_id),
+            ),
         )
         self._unknown_tags = set()
         self.notify()

@@ -32,6 +32,9 @@ No Raspberry Pi, no extra screen, no cloud: one MacBook, one camera, one command
 - Purple for the fastest lap of the session, green for a personal best.
 - Sized to read from 2 to 4 m on a 13" MacBook screen.
 
+**Commentary**
+- Two commentators, a lead and an expert, call the race and qualifying out loud like an F1 broadcast: lights out, overtakes, fastest laps, gaps closing, the final lap, the flag, jump starts, pole changes and the clock. Built-in phrases and the Mac's own voices, so it's free and works offline. **C** or the button on the timing screen turns the voice off.
+
 **Lap counting**
 - **Camera, by AprilTag**: AprilTag 25h9 tags read in a strip around the start/finish line; each crossing is timed to the moment the tag was on the line (interpolated between frames).
 - **Camera, light gate** (recommended with an iPhone): like a timing beam. Anything new on the track near the line is a car, timed when its nose reaches the line, then named by the colors of the whole car. Dark cars, blur and hands are handled. Needs a color camera.
@@ -143,6 +146,7 @@ time. That makes the rules easy to test, and the same log always gives the same 
 |---|---|
 | `Space` | Start (lights for a race, countdown for qualifying) |
 | `Esc` | Abort the start lights |
+| `C` | Commentary voice on or off |
 | `Shift` + `1`-`4` | +1 lap for the car in that slot |
 | `Alt` + `1`-`4` | -1 lap for that car |
 | `1`-`4` | Simulation keyboard mode: that car crosses the line |
@@ -267,7 +271,7 @@ The slow-motion video test uses the same choice, so you can compare both methods
 ## Tests
 
 ```bash
-./test.sh                          # all 270 tests, about 40 seconds
+./test.sh                          # all 285 tests, about 40 seconds
 HYPOTHESIS_PROFILE=dev ./test.sh   # property-based tests with random seeds and more examples
 ```
 
@@ -308,7 +312,7 @@ app, camera), each with its own design, code and tests. Everything is in [`aidlc
 - [Application design](aidlc-docs/inception/application-design/application-design.md)
 - [Race engine rules](aidlc-docs/construction/race-engine/functional-design/business-rules.md) and [camera rules](aidlc-docs/construction/camera/functional-design/business-rules.md)
 - [Build and test instructions](aidlc-docs/construction/build-and-test/), including a [race-day checklist](aidlc-docs/construction/build-and-test/e2e-test-instructions.md)
-- Later additions, each with the measurements behind it: [light gate](aidlc-docs/construction/light-gate/functional-design/light-gate-design.md), [identify cars by color](aidlc-docs/construction/color-id/functional-design/color-id-design.md), [slow-motion video test](aidlc-docs/construction/video-test/functional-design/video-test-design.md), [lap speed](aidlc-docs/construction/average-speed/average-speed-design.md)
+- Later additions, each with the measurements behind it: [commentary](aidlc-docs/construction/commentary/commentary-design.md), [light gate](aidlc-docs/construction/light-gate/functional-design/light-gate-design.md), [identify cars by color](aidlc-docs/construction/color-id/functional-design/color-id-design.md), [slow-motion video test](aidlc-docs/construction/video-test/functional-design/video-test-design.md), [lap speed](aidlc-docs/construction/average-speed/average-speed-design.md)
 
 ---
 

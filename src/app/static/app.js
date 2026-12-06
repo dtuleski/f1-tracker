@@ -99,6 +99,7 @@ function connect() {
 function applyState(state) {
   const previous = ui.server && ui.server.session;
   ui.server = state;
+  hearCommentary(state.session);
   const session = state.session;
   if (session && !session.over && !ui.stayHome && !["timing"].includes(ui.screen)
       && (!previous || previous.session_id !== session.session_id || ui.screen === "results")) {
@@ -339,6 +340,10 @@ function renderTiming() {
   if (!s) { show("home"); return; }
   const isRace = s.session_type === "race";
   $("screen-timing").classList.toggle("no-speed", !(s.track_length_m > 0));
+  $("t-commentary").replaceChildren(...(s.commentary || []).slice(-2).map((l) => el("div", { className: `line ${l.speaker}` }, [
+    el("span", { className: "who", text: l.speaker === "lead" ? "COMMENTARY" : "EXPERT" }),
+    el("span", { text: l.text }),
+  ])));
   $("t-session").textContent = isRace ? "Race" : "Qualifying";
   $("t-lap").textContent = s.lap_text;
   $("t-clock").textContent = s.clock;
@@ -417,6 +422,10 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.code === "Escape") {
     if (s.status === "sequence") act("POST", "/api/session/abort");
+    return;
+  }
+  if (event.code === "KeyC" && !event.metaKey && !event.ctrlKey) {
+    toggleVoice();
     return;
   }
   const match = /^Digit([1-4])$/.exec(event.code);
@@ -859,3 +868,98 @@ $("sim-mode").addEventListener("change", () => act("POST", "/api/sim", { mode: $
 
 show("home");
 connect();
+
+// ----- commentary voice (RC-10 to RC-13) --------------------------------------
+// Two voices from the browser's own speech (free, offline). Lines are spoken one at a time;
+// a line that has waited too long is dropped, because an old gap update is worse than silence.
+
+const talk = { on: localStorage.getItem("f1-voice") !== "off", sessionId: null, lastId: 0, queue: [], speaking: false, voices: {}, guard: null };
+const MAX_WAIT_S = { 3: 12, 2: 7, 1: 4.5, 0: 3 };
+
+// macOS ships joke voices (Bubbles, Zarvox...) among the English ones; never use those.
+const NOVELTY_VOICES = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Fred|Good News|Hysterical|Jester|Junior|Kathy|Organ|Pipe Organ|Princess|Ralph|Superstar|Trinoids|Whisper|Wobble|Zarvox)\b/i;
+const LEAD_VOICES = ["Daniel", "Arthur", "Oliver", "Jamie", "Serena", "Kate"];
+const EXPERT_VOICES = ["Karen", "Moira", "Samantha", "Tessa", "Rishi", "Alex", "Fiona", "Lee", "Tom", "Allison", "Ava"];
+
+function pickVoices() {
+  if (!window.speechSynthesis) return;
+  const english = speechSynthesis.getVoices()
+    .filter((v) => (v.lang || "").toLowerCase().startsWith("en") && !NOVELTY_VOICES.test(v.name));
+  const local = english.filter((v) => v.localService);
+  const pool = local.length ? local : english;
+  const byName = (names, not) => {
+    for (const n of names) {
+      const v = pool.find((x) => x !== not && x.name.startsWith(n));
+      if (v) return v;
+    }
+    return null;
+  };
+  const lead = byName(LEAD_VOICES) || pool.find((v) => /en[-_]GB/i.test(v.lang)) || pool[0] || null;
+  const expert = byName(EXPERT_VOICES, lead) || pool.find((v) => v !== lead) || lead;
+  talk.voices = { lead, expert };
+}
+if (window.speechSynthesis) {
+  pickVoices();
+  speechSynthesis.addEventListener("voiceschanged", pickVoices);
+}
+
+function hearCommentary(s) {
+  if (!s) return;
+  const list = s.commentary || [];
+  if (talk.sessionId !== s.session_id) {
+    // A new session in this tab is spoken from its first line; one already under way
+    // (page reloaded mid-race) starts from now.
+    talk.sessionId = s.session_id;
+    talk.queue = [];
+    talk.lastId = s.status === "ready" ? 0 : Math.max(0, ...list.map((l) => l.id));
+  }
+  const fresh = list.filter((l) => l.id > talk.lastId);
+  if (!fresh.length) return;
+  talk.lastId = Math.max(...fresh.map((l) => l.id));
+  const now = performance.now();
+  for (const l of fresh) talk.queue.push({ ...l, at: now });
+  speakNext();
+}
+
+function speakNext() {
+  if (!talk.on || !window.speechSynthesis || talk.speaking) return;
+  const now = performance.now();
+  talk.queue = talk.queue.filter((l) => (now - l.at) / 1000 <= (MAX_WAIT_S[l.priority] ?? 4));
+  if (!talk.queue.length) return;
+  const big = talk.queue.findIndex((l) => l.priority >= 3);
+  const next = talk.queue.splice(big >= 0 ? big : 0, 1)[0];
+  const u = new SpeechSynthesisUtterance(next.text);
+  const voice = talk.voices[next.speaker] || null;
+  if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = "en-GB"; }
+  const sameVoice = talk.voices.lead === talk.voices.expert;
+  u.rate = next.speaker === "lead" ? 1.12 : 1.0;
+  u.pitch = next.speaker === "lead" ? 1.05 : (sameVoice ? 0.7 : 0.95);
+  talk.speaking = true;
+  const done = () => {
+    if (!talk.speaking) return;
+    talk.speaking = false;
+    clearTimeout(talk.guard);
+    speakNext();
+  };
+  u.onend = done;
+  u.onerror = done;
+  talk.guard = setTimeout(() => { speechSynthesis.cancel(); done(); }, 15000);
+  speechSynthesis.speak(u);
+}
+
+function renderVoiceButton() {
+  $("btn-voice").textContent = `Commentary voice: ${talk.on ? "on" : "off"} (C)`;
+}
+
+function toggleVoice() {
+  talk.on = !talk.on;
+  localStorage.setItem("f1-voice", talk.on ? "on" : "off");
+  if (!talk.on && window.speechSynthesis) {
+    talk.queue = [];
+    speechSynthesis.cancel();
+  }
+  renderVoiceButton();
+}
+
+$("btn-voice").addEventListener("click", toggleVoice);
+renderVoiceButton();

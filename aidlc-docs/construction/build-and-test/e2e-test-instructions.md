@@ -28,6 +28,14 @@ Start with `./run.sh`, press **Full screen**.
 - [ ] **Counts**: passes counted match the passes filmed in the arrow's direction. Note the fastest read speed and the frames read at full speed.
 - [ ] **No laps**: during and after the test, no laps appear in any session.
 
+## Part F: Commentary
+- [ ] **Intro**: set up a race: the lead voice (British) welcomes and names the pole sitter; the expert (another voice) adds a line.
+- [ ] **Start**: lights on, lights out are called; a jump start is called with its penalty.
+- [ ] **Race**: overtakes, fastest laps, the final lap and the winner are called within a second or two; the strip on the timing screen shows the last two lines.
+- [ ] **Quiet spells**: during a long lap the expert talks about the gap or lap speed.
+- [ ] **Voice off**: C (or the button) stops the voice at once; the text keeps going; the choice survives a reload.
+- [ ] **Reload**: reloading mid-race doesn't replay old lines.
+
 ## Part E: Light Gate (iPhone)
 - [ ] **Switch**: Camera setup, Identify cars by: Light gate. Camera and line stay the same; Car colors shows the cars as "not learned" (own learned cars).
 - [ ] **Set up**: line across the middle; Empty track; Learn NOR and VER with a box around each whole car.
