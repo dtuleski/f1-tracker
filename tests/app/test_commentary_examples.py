@@ -183,3 +183,21 @@ def test_expert_fills_quiet_moments(tmp_path):
         assert len(lines(service)) > before and new["priority"] == 0
 
     run(scenario())
+
+
+def test_qualifying_laps_added_by_hand_are_explained(tmp_path):
+    # Seen live: the +1 buttons were used instead of the simulator, and the expert kept saying "no times".
+    service, clock, *_ = make_service(tmp_path)
+
+    async def scenario():
+        nor, pia = (c.id for c in service.store.list_cars())
+        service.create_qualifying([nor, pia], minutes=3, min_lap_time_s=1)
+        await service.start()
+        for _ in range(3):
+            clock.advance(4.0); service.correct(nor, 1)
+        clock.advance(FILL_AFTER_S + 1); service.notify()
+
+    run(scenario())
+    texts = [l["text"] for l in lines(service)]
+    assert sum("added by hand" in t for t in texts) == 1  # once, not on every press
+    assert "hand" in texts[-1].lower() and "no times" not in texts[-1].lower()

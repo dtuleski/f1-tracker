@@ -262,6 +262,14 @@ TEMPLATES: dict[str, list[str]] = {
         "{b} needs to find {gap} to take pole.",
         "{gap} separates {a} and {b} at the top.",
     ],
+    "quali_manual": [
+        "{a} gets a lap added by hand. Hand-counted laps have no time, so they can't count for pole.",
+        "A lap added by hand for {a}. No lap time on that one.",
+    ],
+    "filler_quali_manual": [
+        "Only hand-counted laps so far, so no lap times for pole yet.",
+        "The laps so far were added by hand. We need timed laps for the order.",
+    ],
     "filler_quali_none": [
         "Still waiting for the first timed laps.",
         "No times on the board yet.",
@@ -342,6 +350,7 @@ class Commentator:
         self._lead_gaps: list[float] = []
         self._flag_winner: Optional[str] = None
         self._filler_turn = 0
+        self._manual_said: set[str] = set()
         self._new: list[Line] = []
 
     # ----- output -------------------------------------------------------------
@@ -589,6 +598,11 @@ class Commentator:
         if prev.status is Status.RUNNING and snap.status is Status.OVERTIME:
             self._say(LEAD, "quali_flag", HIGH, now)
         before = {r.car_id: r for r in prev.rows}
+        for row in snap.rows:
+            old = before.get(row.car_id)
+            if old is not None and row.laps > old.laps and row.last_lap_manual and row.car_id not in self._manual_said:
+                self._manual_said.add(row.car_id)  # RC-15: say it once per car, not on every press
+                self._say(LEAD, "quali_manual", NORMAL, now, a=self._name(row.car_id))
         pole_before = prev.rows[0].car_id if prev.rows and prev.rows[0].best_lap is not None else None
         pole_time = snap.rows[0].best_lap if snap.rows else None
         for row in snap.rows:
@@ -672,7 +686,8 @@ class Commentator:
             return False
         pole = snap.rows[0] if snap.rows else None
         if pole is None or pole.best_lap is None:
-            self._say(EXPERT, "filler_quali_none", FILLER, now)
+            hand_only = any(r.laps > 0 for r in snap.rows)
+            self._say(EXPERT, "filler_quali_manual" if hand_only else "filler_quali_none", FILLER, now)
             return True
         self._say(LEAD, "filler_quali_time", FILLER, now, left=clock_text(snap.time_left), a=self._name(pole.car_id),
                   time=lap_text(pole.best_lap))

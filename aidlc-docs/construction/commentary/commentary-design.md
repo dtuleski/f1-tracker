@@ -24,6 +24,7 @@
 - **RC-11** Lines are spoken one at a time; a line that has waited too long is dropped (critical 12 s, high 7 s, normal 4.5 s, filler 3 s) and critical lines jump the queue.
 - **RC-12** The timing screen shows the last two lines, labelled COMMENTARY and EXPERT.
 - **RC-13** "Commentary voice: on/off" button and the C key; the choice is kept in the browser.
+- **RC-15** In qualifying, a lap added by hand is explained once per car (it has no time, so it can't count for pole), and the quiet-moment line says the laps so far were hand-counted instead of "no times yet" (seen live on 2026-12-06).
 - **RC-14** A page reload mid-race doesn't replay old lines; a new session is spoken from its intro.
 - Commentary is never stored in results files and can never stop the timing (errors are swallowed).
 
