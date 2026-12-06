@@ -21,6 +21,7 @@ from .server import create_app
 from .session_service import SessionService
 from .setup_store import SetupStore
 from .simulator import SimulatorSource
+from .voice import MacVoice
 
 
 def find_port(config: AppConfig) -> int:
@@ -49,7 +50,11 @@ def build_app(config: AppConfig):
         empty_track=store.get_empty_track,
         gate_cars=lambda: [(c.tag_id, k) for c in store.list_cars() if (k := store.get_car_looks().get(c.id)) is not None],
     )
-    service = SessionService(store, results, config.sessions_dir, clock, simulator, sources={"camera": camera})
+    voice = None
+    if MacVoice.available():  # RC-16: speak with the Mac's own voices
+        voice = MacVoice(store.get_voice_settings, store.save_voice_settings)
+        voice.start()
+    service = SessionService(store, results, config.sessions_dir, clock, simulator, sources={"camera": camera}, voice=voice)
     return create_app(service, store, results)
 
 

@@ -73,7 +73,9 @@ class SessionService:
         sleep: Sleep = asyncio.sleep,
         tick_interval: Optional[float] = 0.1,
         sources: Optional[dict[str, CrossingSource]] = None,
+        voice=None,
     ) -> None:
+        self.voice = voice  # RC-16: speaks new commentary lines on the Mac, if set
         self.store = store
         self.results = results
         self.sessions_dir = Path(sessions_dir)
@@ -130,6 +132,7 @@ class SessionService:
             "sources": sorted(self.sources),
             "camera": camera.camera_status() if camera is not None else None,  # type: ignore[attr-defined]
             "unknown_tags": sorted(self._unknown_tags),
+            "voice": self.voice.status() if self.voice is not None else {"engine": "browser"},
             "recovery": [p.name for p in find_unfinished(self.sessions_dir) if not self._is_current_log(p)],
         }
 
@@ -147,7 +150,9 @@ class SessionService:
             snap = engine.snapshot(now)
             laps = {c.id: engine.laps(c.id) for c in engine.cars}
             classification = engine.classification() if snap.status is Status.FINISHED else None
-            session.commentator.observe(snap, laps, now, classification)
+            new = session.commentator.observe(snap, laps, now, classification)
+            if self.voice is not None and new:
+                self.voice.say(new)
         except Exception:  # commentary must never stop the timing
             pass
 

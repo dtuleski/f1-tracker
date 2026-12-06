@@ -33,7 +33,7 @@ No Raspberry Pi, no extra screen, no cloud: one MacBook, one camera, one command
 - Sized to read from 2 to 4 m on a 13" MacBook screen.
 
 **Commentary**
-- Two commentators, a lead and an expert, call the race and qualifying out loud like an F1 broadcast: lights out, overtakes, fastest laps, gaps closing, the final lap, the flag, jump starts, pole changes and the clock. Built-in phrases and the Mac's own voices, so it's free and works offline. **C** or the button on the timing screen turns the voice off.
+- Two commentators, a lead and an expert, call the race and qualifying out loud like an F1 broadcast: lights out, overtakes, fastest laps, gaps closing, the final lap, the flag, jump starts, pole changes and the clock. Built-in phrases and the Mac's own voices, so it's free and works offline. **C** or the button on the timing screen turns the voice off. For far less robotic voices, download English **(Premium)** voices (System Settings, Accessibility, Spoken Content, System Voice, Manage Voices) and pick them under **Home, Commentary voices**.
 
 **Lap counting**
 - **Camera, by AprilTag**: AprilTag 25h9 tags read in a strip around the start/finish line; each crossing is timed to the moment the tag was on the line (interpolated between frames).
@@ -271,7 +271,7 @@ The slow-motion video test uses the same choice, so you can compare both methods
 ## Tests
 
 ```bash
-./test.sh                          # all 285 tests, about 40 seconds
+./test.sh                          # all 294 tests, about 40 seconds
 HYPOTHESIS_PROFILE=dev ./test.sh   # property-based tests with random seeds and more examples
 ```
 

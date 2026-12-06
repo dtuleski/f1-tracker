@@ -35,6 +35,7 @@ Start with `./run.sh`, press **Full screen**.
 - [ ] **Quiet spells**: during a long lap the expert talks about the gap or lap speed.
 - [ ] **Voice off**: C (or the button) stops the voice at once; the text keeps going; the choice survives a reload.
 - [ ] **Reload**: reloading mid-race doesn't replay old lines.
+- [ ] **Premium voices**: download two English (Premium) voices, press Look for new voices on Home: they appear with a star and are picked; Test voices speaks both.
 
 ## Part E: Light Gate (iPhone)
 - [ ] **Switch**: Camera setup, Identify cars by: Light gate. Camera and line stay the same; Car colors shows the cars as "not learned" (own learned cars).

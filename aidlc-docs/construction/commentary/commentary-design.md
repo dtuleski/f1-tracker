@@ -28,12 +28,21 @@
 - **RC-14** A page reload mid-race doesn't replay old lines; a new session is spoken from its intro.
 - Commentary is never stored in results files and can never stop the timing (errors are swallowed).
 
+## Mac voices (2026-12-06, user chose option 1: free Premium voices)
+- **RC-16** On a Mac the server speaks each line with the `say` command from a background thread (Premium and Enhanced voices are often missing from the browser's list). The browser's speech is the fallback when `say` is missing.
+- **RC-17** Voices are picked automatically: best quality first (Premium, then Enhanced or download-only voices), a British voice for the lead and another English voice for the expert; otherwise Daniel and Karen. Joke and character voices are never picked.
+- **RC-18** Home, Commentary voices: choose each voice (Premium and Enhanced marked with a star) or keep Best available; saved in settings.json.
+- **RC-19** Same queue rules as the browser: one line at a time, stale lines dropped, critical lines first; turning the voice off stops the current line at once.
+- **RC-20** Test voices speaks one line from each commentator.
+- **RC-21** Look for new voices re-reads the list after downloading voices in System Settings.
+
 ## Design
 | Part | File |
 |---|---|
 | Commentator, templates, spoken numbers | `src/app/commentary.py` |
 | One commentator per session, observe before each state push, last 8 lines in the session state | `src/app/session_service.py` |
-| Strip, voice button, C key, speech queue and voice choice | `src/app/static/` |
+| Mac speech, voice list, choice and queue | `src/app/voice.py` |
+| Strip, voice button, C key, Home voices card, browser speech fallback | `src/app/static/` |
 
 ## Later
 An optional cloud model could reword the lines (the commentator would still decide what happened and

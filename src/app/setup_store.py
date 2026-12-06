@@ -263,6 +263,18 @@ class SetupStore:
             return None
         return _time.strftime("%H:%M", _time.localtime(self.empty_track_file.stat().st_mtime))
 
+    # ----- commentary voice (RC-16) ----------------------------------------
+
+    def get_voice_settings(self):
+        from .voice import VoiceSettings
+
+        return VoiceSettings.from_dict(self._settings().get("voice"))
+
+    def save_voice_settings(self, voice) -> None:
+        settings = self._settings()
+        settings["voice"] = voice.to_dict()
+        self._save_settings(settings)
+
     def get_last_qualifying_order(self) -> list[str]:
         return list(self._settings().get("last_qualifying_order", []))
 

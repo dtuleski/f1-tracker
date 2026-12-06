@@ -128,7 +128,7 @@ function show(name) {
   $(`screen-${name}`).classList.remove("hidden");
   if (name === "garage") loadGarage();
   if (name === "qualifying" || name === "race") loadSetup(name);
-  if (name === "home") loadResults();
+  if (name === "home") { loadResults(); loadVoices(); }
   if (name === "camera") enterCamera();
   if (name === "video") enterVideo();
   render();
@@ -903,7 +903,12 @@ if (window.speechSynthesis) {
   speechSynthesis.addEventListener("voiceschanged", pickVoices);
 }
 
+function macSpeaks() {
+  return Boolean(ui.server && ui.server.voice && ui.server.voice.engine === "mac");
+}
+
 function hearCommentary(s) {
+  renderVoiceButton();
   if (!s) return;
   const list = s.commentary || [];
   if (talk.sessionId !== s.session_id) {
@@ -916,6 +921,7 @@ function hearCommentary(s) {
   const fresh = list.filter((l) => l.id > talk.lastId);
   if (!fresh.length) return;
   talk.lastId = Math.max(...fresh.map((l) => l.id));
+  if (macSpeaks()) return;  // RC-16: the Mac speaks these itself
   const now = performance.now();
   for (const l of fresh) talk.queue.push({ ...l, at: now });
   speakNext();
@@ -947,11 +953,23 @@ function speakNext() {
   speechSynthesis.speak(u);
 }
 
-function renderVoiceButton() {
-  $("btn-voice").textContent = `Commentary voice: ${talk.on ? "on" : "off"} (C)`;
+function voiceOn() {
+  return macSpeaks() ? ui.server.voice.on : talk.on;
 }
 
-function toggleVoice() {
+function renderVoiceButton() {
+  $("btn-voice").textContent = `Commentary voice: ${voiceOn() ? "on" : "off"} (C)`;
+}
+
+async function toggleVoice() {
+  if (macSpeaks()) {
+    const v = ui.server.voice;
+    const saved = (voices.data && voices.data.saved) || {};
+    const data = await act("PUT", "/api/voice", { on: !v.on, lead: saved.lead || null, expert: saved.expert || null });
+    if (data) { voices.data = data; ui.server.voice = { engine: "mac", on: data.on, lead: data.lead, expert: data.expert }; }
+    renderVoiceButton();
+    return;
+  }
   talk.on = !talk.on;
   localStorage.setItem("f1-voice", talk.on ? "on" : "off");
   if (!talk.on && window.speechSynthesis) {
@@ -963,3 +981,50 @@ function toggleVoice() {
 
 $("btn-voice").addEventListener("click", toggleVoice);
 renderVoiceButton();
+
+// ----- commentary voices on Home (RC-17 to RC-21) ----------------------------------
+
+const voices = { data: null };
+
+async function loadVoices(refresh = false) {
+  const data = await api("GET", `/api/voice${refresh ? "?refresh=1" : ""}`).catch(() => null);
+  if (!data) return;
+  voices.data = data;
+  renderVoices();
+}
+
+function renderVoices() {
+  const d = voices.data;
+  const mac = d.engine === "mac";
+  const premium = mac && d.voices.some((v) => v.quality > 0);
+  $("voice-hint").textContent = !mac
+    ? "This computer speaks through the browser's voices."
+    : premium
+      ? "Premium and Enhanced voices are marked with a star. The best ones are picked automatically."
+      : "For far less robotic voices: System Settings, Accessibility, Spoken Content, System Voice, Manage Voices. Download an English (Premium) voice for each commentator, such as Jamie (UK) and Matilda (Australia), then press Look for new voices.";
+  for (const [id, key] of [["voice-lead", "lead"], ["voice-expert", "expert"]]) {
+    const select = $(id);
+    select.disabled = !mac;
+    const saved = (d.saved && d.saved[key]) || "";
+    const chosen = d[key];
+    select.replaceChildren(
+      el("option", { value: "", text: `Best available${chosen ? ` (${chosen})` : ""}` }),
+      ...(d.voices || []).map((v) => el("option", { value: v.name, text: `${v.quality ? "★ " : ""}${v.label}` })),
+    );
+    select.value = saved;
+  }
+  $("btn-voice-test").disabled = !mac;
+  $("btn-voice-refresh").disabled = !mac;
+}
+
+async function saveVoices() {
+  const d = voices.data;
+  if (!d || d.engine !== "mac") return;
+  const data = await act("PUT", "/api/voice", { on: d.on, lead: $("voice-lead").value || null, expert: $("voice-expert").value || null });
+  if (data) { voices.data = data; renderVoices(); }
+}
+
+$("voice-lead").addEventListener("change", saveVoices);
+$("voice-expert").addEventListener("change", saveVoices);
+$("btn-voice-test").addEventListener("click", () => act("POST", "/api/voice/test"));
+$("btn-voice-refresh").addEventListener("click", async () => { await loadVoices(true); toast("Voice list updated."); });

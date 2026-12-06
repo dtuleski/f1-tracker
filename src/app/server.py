@@ -109,6 +109,12 @@ class LearnColorIn(BaseModel):
     box: tuple[float, float, float, float]  # x0, y0, x1, y1 as fractions of the image
 
 
+class VoiceIn(BaseModel):
+    on: bool = True
+    lead: Optional[str] = None
+    expert: Optional[str] = None
+
+
 class VideoRunIn(BaseModel):
     line_start: Optional[tuple[float, float]] = None
     line_end: Optional[tuple[float, float]] = None
@@ -148,6 +154,8 @@ def create_app(
             camera.attach_loop(asyncio.get_running_loop())  # type: ignore[attr-defined]
         yield
         video.close()
+        if service.voice is not None:
+            service.voice.close()
         service.shutdown()
         if camera is not None:
             camera.close()  # type: ignore[attr-defined]
@@ -421,6 +429,39 @@ def create_app(
     @app.get("/api/video-test/status")
     async def video_status() -> dict:
         return video.status()
+
+    # ----- commentary voice (RC-16 to RC-21) ---------------------------------
+
+    def voice_view(refresh: bool = False) -> dict:
+        voice = service.voice
+        if voice is None:
+            return {"engine": "browser", "voices": []}
+        voices = [v.to_dict() for v in voice.voices(refresh)]
+        saved = store.get_voice_settings()
+        return {**voice.status(), "voices": voices, "saved": saved.to_dict()}
+
+    @app.get("/api/voice")
+    async def get_voice(refresh: bool = False) -> dict:
+        return await asyncio.to_thread(voice_view, refresh)
+
+    @app.put("/api/voice")
+    async def put_voice(body: VoiceIn) -> dict:
+        if service.voice is None:
+            raise SessionError("This Mac can't speak with its own voices; the browser's voice is used.")
+        names = {v.name for v in service.voice.voices()}
+        for name in (body.lead, body.expert):
+            if name and name not in names:
+                raise SessionError(f"The voice {name} is not installed on this Mac.")
+        service.voice.configure(body.on, body.lead, body.expert)
+        service.notify()
+        return voice_view()
+
+    @app.post("/api/voice/test")
+    async def test_voice() -> dict:
+        if service.voice is None:
+            raise SessionError("This Mac can't speak with its own voices; the browser's voice is used.")
+        service.voice.test()
+        return voice_view()
 
     @app.get("/tags", response_class=HTMLResponse)
     async def tag_sheet(size_mm: float = 15.0) -> HTMLResponse:
