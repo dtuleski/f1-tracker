@@ -36,6 +36,9 @@
 - **RC-20** Test voices speaks one line from each commentator.
 - **RC-21** Look for new voices re-reads the list after downloading voices in System Settings.
 
+## How much they talk (2026-12-06, user: "comments are too often")
+- **RC-22** Home, Commentary voices, How much they talk: Quiet (only critical and high moments, no fillers, no expert follow-ups), Normal (default: an ordinary line needs 10 s since the last one, fillers after 25 s quiet, lap calls every 3 laps, expert follow-up 30% of the time), Chatty (the first version: fillers after 7 s, every lap, 50%). Expert follow-ups to a line just said are not held back. Takes effect at once. On a steady simulated race of 9 laps: Quiet 4 lines, Normal 9, Chatty 30.
+
 ## Design
 | Part | File |
 |---|---|

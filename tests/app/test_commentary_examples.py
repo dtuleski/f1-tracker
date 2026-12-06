@@ -12,6 +12,13 @@ def run(coro):
     return asyncio.run(coro)
 
 
+def chatty(tmp_path):
+    """The content tests listen at the chattiest level, so every line can be heard."""
+    service, clock, store, *rest = make_service(tmp_path)
+    store.save_commentary_level("chatty")
+    return (service, clock, store, *rest)
+
+
 def lines(service):
     return session(service)["commentary"]
 
@@ -41,7 +48,7 @@ def test_spoken_gaps():
 
 
 def test_intro_and_lights_out(tmp_path):
-    service, clock, *_ = make_service(tmp_path)
+    service, clock, *_ = chatty(tmp_path)
 
     async def scenario():
         ids = [c.id for c in service.store.list_cars()]
@@ -57,7 +64,7 @@ def test_intro_and_lights_out(tmp_path):
 
 
 def test_overtake_and_lead_change_are_called(tmp_path):
-    service, clock, *_ = make_service(tmp_path)
+    service, clock, *_ = chatty(tmp_path)
 
     async def scenario():
         await race(service, clock, laps=5)
@@ -74,7 +81,7 @@ def test_overtake_and_lead_change_are_called(tmp_path):
 
 
 def test_fastest_lap_with_speed_and_final_lap_and_winner(tmp_path):
-    service, clock, *_ = make_service(tmp_path)
+    service, clock, *_ = chatty(tmp_path)
 
     async def scenario():
         await race(service, clock, laps=2)
@@ -95,7 +102,7 @@ def test_fastest_lap_with_speed_and_final_lap_and_winner(tmp_path):
 
 
 def test_jump_start_is_called(tmp_path):
-    service, clock, *_ = make_service(tmp_path)
+    service, clock, *_ = chatty(tmp_path)
 
     async def scenario():
         ids = [c.id for c in service.store.list_cars()]
@@ -110,7 +117,7 @@ def test_jump_start_is_called(tmp_path):
 
 
 def test_hand_correction_is_not_an_overtake(tmp_path):
-    service, clock, *_ = make_service(tmp_path)
+    service, clock, *_ = chatty(tmp_path)
 
     async def scenario():
         await race(service, clock, laps=5)
@@ -128,7 +135,7 @@ def test_hand_correction_is_not_an_overtake(tmp_path):
 
 
 def test_qualifying_pole_changes_and_clock(tmp_path):
-    service, clock, *_ = make_service(tmp_path)
+    service, clock, *_ = chatty(tmp_path)
 
     async def scenario():
         nor, pia = (c.id for c in service.store.list_cars())
@@ -169,7 +176,7 @@ def test_every_template_formats():
 
 
 def test_expert_fills_quiet_moments(tmp_path):
-    service, clock, *_ = make_service(tmp_path)
+    service, clock, *_ = chatty(tmp_path)
 
     async def scenario():
         await race(service, clock, laps=10)
@@ -187,7 +194,7 @@ def test_expert_fills_quiet_moments(tmp_path):
 
 def test_qualifying_laps_added_by_hand_are_explained(tmp_path):
     # Seen live: the +1 buttons were used instead of the simulator, and the expert kept saying "no times".
-    service, clock, *_ = make_service(tmp_path)
+    service, clock, *_ = chatty(tmp_path)
 
     async def scenario():
         nor, pia = (c.id for c in service.store.list_cars())
@@ -201,3 +208,42 @@ def test_qualifying_laps_added_by_hand_are_explained(tmp_path):
     texts = [l["text"] for l in lines(service)]
     assert sum("added by hand" in t for t in texts) == 1  # once, not on every press
     assert "hand" in texts[-1].lower() and "no times" not in texts[-1].lower()
+
+
+
+def test_normal_level_is_calmer_than_chatty(tmp_path):
+    counts = {}
+    for level in ("quiet", "normal", "chatty"):
+        service, clock, store, *_ = make_service(tmp_path / level)
+        store.save_commentary_level(level)
+
+        async def scenario():
+            await race(service, clock, laps=12)
+            clock.advance(0.2); service.sim_key(1)
+            clock.advance(0.1); service.sim_key(2)
+            for _ in range(9):  # steady laps, nothing special happening
+                clock.advance(5.0); service.sim_key(1)
+                clock.advance(0.6); service.sim_key(2)
+                for _ in range(4):
+                    clock.advance(1.0); service.notify()
+
+        run(scenario())
+        counts[level] = service._session.commentator._next_id - 1
+    assert counts["quiet"] < counts["normal"] < counts["chatty"], counts
+    assert counts["normal"] <= counts["chatty"] / 2, counts
+
+
+def test_big_moments_are_called_even_when_quiet(tmp_path):
+    service, clock, store, *_ = make_service(tmp_path)
+    store.save_commentary_level("quiet")
+
+    async def scenario():
+        await race(service, clock, laps=5)
+        clock.advance(0.2); service.sim_key(1)
+        clock.advance(0.1); service.sim_key(2)
+        clock.advance(5.0); service.sim_key(1)
+        clock.advance(0.5); service.sim_key(2)
+        clock.advance(4.0); service.sim_key(2)  # PIA takes the lead
+
+    run(scenario())
+    assert any(l["priority"] == CRITICAL and "Piastri" in l["text"] for l in lines(service)), all_text(service)

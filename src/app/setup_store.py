@@ -275,6 +275,21 @@ class SetupStore:
         settings["voice"] = voice.to_dict()
         self._save_settings(settings)
 
+    def get_commentary_level(self) -> str:
+        from .commentary import DEFAULT_LEVEL, LEVELS
+
+        level = self._settings().get("commentary", {}).get("level", DEFAULT_LEVEL)
+        return level if level in LEVELS else DEFAULT_LEVEL
+
+    def save_commentary_level(self, level: str) -> None:
+        from .commentary import LEVELS
+
+        if level not in LEVELS:
+            raise SetupError("Commentary is quiet, normal or chatty.")
+        settings = self._settings()
+        settings["commentary"] = {"level": level}
+        self._save_settings(settings)
+
     def get_last_qualifying_order(self) -> list[str]:
         return list(self._settings().get("last_qualifying_order", []))
 

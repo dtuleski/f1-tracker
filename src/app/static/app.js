@@ -996,6 +996,7 @@ async function loadVoices(refresh = false) {
 function renderVoices() {
   const d = voices.data;
   const mac = d.engine === "mac";
+  $("commentary-level").value = d.level || "normal";
   const premium = mac && d.voices.some((v) => v.quality > 0);
   $("voice-hint").textContent = !mac
     ? "This computer speaks through the browser's voices."
@@ -1024,6 +1025,10 @@ async function saveVoices() {
   if (data) { voices.data = data; renderVoices(); }
 }
 
+$("commentary-level").addEventListener("change", async () => {
+  const data = await act("PUT", "/api/commentary", { level: $("commentary-level").value });
+  if (data) { voices.data = data; renderVoices(); }
+});
 $("voice-lead").addEventListener("change", saveVoices);
 $("voice-expert").addEventListener("change", saveVoices);
 $("btn-voice-test").addEventListener("click", () => act("POST", "/api/voice/test"));

@@ -52,6 +52,13 @@
 
     <div class="card">
       <h2>Commentary voices</h2>
+      <label class="inline">How much they talk
+        <select id="commentary-level" data-testid="home-commentary-level-select">
+          <option value="quiet">Quiet: only the big moments</option>
+          <option value="normal">Normal: big moments, and now and then the gaps</option>
+          <option value="chatty">Chatty: something every few seconds</option>
+        </select>
+      </label>
       <p id="voice-hint" class="hint" data-testid="home-voice-hint"></p>
       <label class="inline">Lead commentator <select id="voice-lead" data-testid="home-voice-lead-select"></select></label>
       <label class="inline">Expert <select id="voice-expert" data-testid="home-voice-expert-select"></select></label>

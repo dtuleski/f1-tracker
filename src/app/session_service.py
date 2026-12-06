@@ -218,6 +218,7 @@ class SessionService:
                 jump_start_penalty_s=getattr(engine.settings, "jump_start_penalty_s", 5.0),
                 track_length_m=track_length_m,
                 rng=random.Random(session_id),
+                level=self.store.get_commentary_level,
             ),
         )
         self._unknown_tags = set()

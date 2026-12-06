@@ -109,6 +109,10 @@ class LearnColorIn(BaseModel):
     box: tuple[float, float, float, float]  # x0, y0, x1, y1 as fractions of the image
 
 
+class CommentaryIn(BaseModel):
+    level: Literal["quiet", "normal", "chatty"]
+
+
 class VoiceIn(BaseModel):
     on: bool = True
     lead: Optional[str] = None
@@ -434,11 +438,12 @@ def create_app(
 
     def voice_view(refresh: bool = False) -> dict:
         voice = service.voice
+        level = store.get_commentary_level()
         if voice is None:
-            return {"engine": "browser", "voices": []}
+            return {"engine": "browser", "voices": [], "level": level}
         voices = [v.to_dict() for v in voice.voices(refresh)]
         saved = store.get_voice_settings()
-        return {**voice.status(), "voices": voices, "saved": saved.to_dict()}
+        return {**voice.status(), "voices": voices, "saved": saved.to_dict(), "level": level}
 
     @app.get("/api/voice")
     async def get_voice(refresh: bool = False) -> dict:
@@ -454,6 +459,11 @@ def create_app(
                 raise SessionError(f"The voice {name} is not installed on this Mac.")
         service.voice.configure(body.on, body.lead, body.expert)
         service.notify()
+        return voice_view()
+
+    @app.put("/api/commentary")
+    async def put_commentary(body: CommentaryIn) -> dict:
+        store.save_commentary_level(body.level)  # RC-22: takes effect at once, also mid-session
         return voice_view()
 
     @app.post("/api/voice/test")

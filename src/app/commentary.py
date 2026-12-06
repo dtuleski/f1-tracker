@@ -23,7 +23,7 @@ from race_engine import Car, Classification, GapKind, Lap, LapColor, SessionSnap
 
 CRITICAL, HIGH, NORMAL, FILLER = 3, 2, 1, 0
 LEAD, EXPERT = "lead", "expert"
-FILL_AFTER_S = 7.0  # RC-09: the expert speaks up after this long without a line
+FILL_AFTER_S = 7.0  # RC-09: in Chatty, the expert speaks up after this long without a line
 KEEP_LINES = 40
 EXPERT_FOLLOW_UP = 0.5  # chance the expert adds to a big moment
 SLOW_LAP = 1.25  # a lap this much slower than the car's best is worth a word
@@ -278,6 +278,24 @@ TEMPLATES: dict[str, list[str]] = {
 
 
 @dataclass(frozen=True)
+class Level:
+    """RC-22: how much the commentators talk. Critical and high moments are always called."""
+
+    fill_after: Optional[float]  # quiet spell before a filler line; None: no fillers
+    follow_up: float  # chance the expert adds to a big moment
+    normal_gap: Optional[float]  # an ordinary line needs this long since the last line; None: never
+    lap_every: int  # call the leader's lap every n laps (0: only two to go and the final lap)
+
+
+LEVELS = {
+    "quiet": Level(fill_after=None, follow_up=0.0, normal_gap=None, lap_every=0),
+    "normal": Level(fill_after=25.0, follow_up=0.3, normal_gap=10.0, lap_every=3),
+    "chatty": Level(fill_after=FILL_AFTER_S, follow_up=EXPERT_FOLLOW_UP, normal_gap=0.0, lap_every=1),
+}
+DEFAULT_LEVEL = "normal"
+
+
+@dataclass(frozen=True)
 class Line:
     id: int
     speaker: str
@@ -333,7 +351,9 @@ class Commentator:
         jump_start_penalty_s: float = 5.0,
         track_length_m: float = 0.0,
         rng: Optional[random.Random] = None,
+        level: Callable[[], str] = lambda: DEFAULT_LEVEL,
     ) -> None:
+        self._level = level
         self.cars = {c.id: c for c in cars}
         self.session_type = session_type
         self.total_laps = total_laps
@@ -376,16 +396,27 @@ class Commentator:
         self._last_pick[key] = index
         return options[index]
 
-    def _say(self, speaker: str, key: str, priority: int, now: float, **values) -> None:
+    @property
+    def level(self) -> Level:
+        return LEVELS.get(self._level(), LEVELS[DEFAULT_LEVEL])
+
+    def _say(self, speaker: str, key: str, priority: int, now: float, follow_up: bool = False, **values) -> bool:
+        """Add a line, unless the level says it's too soon for something this ordinary (RC-22).
+        A follow-up to a line just said is always allowed."""
+        if priority < HIGH and not follow_up and not getattr(self, "_filling", False):
+            gap = self.level.normal_gap if priority == NORMAL else self.level.fill_after
+            if gap is None or now - self._last_line_at < gap:
+                return False
         text = self._pick(key).format(**values)
         line = Line(self._next_id, speaker, text, priority, now)
         self._next_id += 1
         self._lines.append(line)
         self._new.append(line)
         self._last_line_at = now
+        return True
 
-    def _maybe(self, chance: float) -> bool:
-        return self._rng.random() < chance
+    def _maybe(self, chance: Optional[float] = None) -> bool:
+        return self._rng.random() < (self.level.follow_up if chance is None else chance)
 
     # ----- watching -------------------------------------------------------------
 
@@ -409,7 +440,8 @@ class Commentator:
             not self._new
             and prev is not None
             and snap.status in (Status.RUNNING, Status.CHEQUERED, Status.OVERTIME)
-            and now - self._last_line_at >= FILL_AFTER_S
+            and self.level.fill_after is not None
+            and now - self._last_line_at >= self.level.fill_after
         ):
             self._filler(snap, laps, now)
         self._prev = snap
@@ -437,8 +469,8 @@ class Commentator:
             self._say(LEAD, "aborted", CRITICAL, now)
         if prev.status is Status.SEQUENCE and snap.status is Status.RUNNING:
             self._say(LEAD, "lights_out", CRITICAL, now)
-            if self._maybe(EXPERT_FOLLOW_UP):
-                self._say(EXPERT, "start_expert", NORMAL, now)
+            if self._maybe():
+                self._say(EXPERT, "start_expert", NORMAL, now, follow_up=True)
         for car_id, row in after.items():
             old = before.get(car_id)
             if old is None:
@@ -446,8 +478,8 @@ class Commentator:
             if row.jump_start and not old.jump_start:
                 pen = f"{self.penalty:g}"
                 self._say(LEAD, "jump_start", CRITICAL, now, a=self._name(car_id), pen=pen)
-                if self._maybe(EXPERT_FOLLOW_UP):
-                    self._say(EXPERT, "jump_start_expert", NORMAL, now, a=self._name(car_id))
+                if self._maybe():
+                    self._say(EXPERT, "jump_start_expert", NORMAL, now, follow_up=True, a=self._name(car_id))
             if row.dnf and not old.dnf:
                 self._say(LEAD, "dnf", CRITICAL, now, a=self._name(car_id))
 
@@ -470,8 +502,8 @@ class Commentator:
         if snap.chequered and not prev.chequered and snap.rows:
             self._flag_winner = snap.rows[0].car_id
             self._say(LEAD, "chequered", CRITICAL, now, a=self._name(self._flag_winner))
-            if self._maybe(EXPERT_FOLLOW_UP):
-                self._say(EXPERT, "chequered_expert", NORMAL, now, a=self._name(self._flag_winner))
+            if self._maybe():
+                self._say(EXPERT, "chequered_expert", NORMAL, now, follow_up=True, a=self._name(self._flag_winner))
         if snap.status is Status.FINISHED and prev.status is not Status.FINISHED and classification is not None:
             self._race_result(classification, now)
         if snap.status is Status.CANCELLED and prev.status is not Status.CANCELLED:
@@ -494,11 +526,11 @@ class Commentator:
             else:
                 self._say(LEAD, "overtake", CRITICAL, now, a=a, b=b, pos=rows[car_id].position)
             mine, theirs = rows[car_id].last_lap, rows[victim].last_lap
-            if self._maybe(EXPERT_FOLLOW_UP):
+            if self._maybe():
                 if mine is not None and theirs is not None and theirs - mine >= 0.1:
-                    self._say(EXPERT, "overtake_expert_pace", NORMAL, now, a=a, b=b, gap=gap_text(theirs - mine))
+                    self._say(EXPERT, "overtake_expert_pace", NORMAL, now, follow_up=True, a=a, b=b, gap=gap_text(theirs - mine))
                 else:
-                    self._say(EXPERT, "overtake_expert", NORMAL, now, a=a, b=b)
+                    self._say(EXPERT, "overtake_expert", NORMAL, now, follow_up=True, a=a, b=b)
 
     def _lapped(self, before, after, snap, now) -> None:
         leader = snap.rows[0].car_id if snap.rows else None
@@ -517,10 +549,11 @@ class Commentator:
             key = "first_fastest" if old_fl is None else "fastest_lap"
             self._say(LEAD, key, HIGH, now, a=self._name(fl.car_id), time=lap_text(fl.time))
             speed = self._speed(fl.time)
-            if speed is not None:
-                self._say(EXPERT, "lap_speed", NORMAL, now, speed=speed)
-            elif old_fl is not None and self._maybe(EXPERT_FOLLOW_UP):
-                self._say(EXPERT, "fastest_expert", NORMAL, now)
+            if self._maybe():
+                if speed is not None:
+                    self._say(EXPERT, "lap_speed", NORMAL, now, follow_up=True, speed=speed)
+                elif old_fl is not None:
+                    self._say(EXPERT, "fastest_expert", NORMAL, now, follow_up=True)
         for car_id, row in after.items():
             old = before.get(car_id)
             if old is None or row.laps <= old.laps or row.last_lap_manual or row.last_lap is None:
@@ -545,11 +578,12 @@ class Commentator:
             elif self._lead_gaps and gap - self._lead_gaps[-1] >= GAP_TREND_S:
                 trend = "pulling_away"
             self._lead_gaps.append(gap)
+        every = self.level.lap_every
         if snap.current_lap == snap.total_laps - 1:
             self._lap_call("two_to_go", snap, now, HIGH)
         elif trend:
             self._lap_call(trend, snap, now, NORMAL, speaker=EXPERT if trend == "closing" else LEAD)
-        else:
+        elif every and (snap.current_lap - 1) % every == 0:
             self._lap_call("lap_call", snap, now, NORMAL)
 
     def _lap_call(self, key: str, snap, now, priority, speaker: str = LEAD) -> None:
@@ -577,9 +611,9 @@ class Commentator:
             self._say(LEAD, "penalty_winner", CRITICAL, now, a=self._name(winner))
         classified = [r.car_id for r in c.rows]
         if len(classified) >= 3:
-            self._say(EXPERT, "podium_three", NORMAL, now, b=self._name(classified[1]), c=self._name(classified[2]))
+            self._say(EXPERT, "podium_three", NORMAL, now, follow_up=True, b=self._name(classified[1]), c=self._name(classified[2]))
         elif len(classified) == 2:
-            self._say(EXPERT, "podium", NORMAL, now, b=self._name(classified[1]))
+            self._say(EXPERT, "podium", NORMAL, now, follow_up=True, b=self._name(classified[1]))
 
     def _speed(self, lap_time: Optional[float]) -> Optional[str]:
         if not lap_time or self.track_length_m <= 0:
@@ -628,7 +662,7 @@ class Commentator:
             pole = snap.rows[0]
             self._say(LEAD, "quali_pole", CRITICAL, now, a=self._name(pole.car_id), time=lap_text(pole.best_lap))
             if len(snap.rows) > 1 and snap.rows[1].best_lap:
-                self._say(EXPERT, "quali_pole_expert", NORMAL, now, b=self._name(snap.rows[1].car_id),
+                self._say(EXPERT, "quali_pole_expert", NORMAL, now, follow_up=True, b=self._name(snap.rows[1].car_id),
                           gap=gap_text(snap.rows[1].best_lap - pole.best_lap))
 
     # ----- quiet moments (RC-09) ------------------------------------------------
@@ -639,6 +673,13 @@ class Commentator:
             if self.session_type is SessionType.RACE
             else [self._fill_quali_time, self._fill_quali_gap]
         )
+        self._filling = True
+        try:
+            self._fill_one(options, now, snap, laps)
+        finally:
+            self._filling = False
+
+    def _fill_one(self, options, now, snap, laps) -> None:
         for k in range(len(options)):
             choice = options[(self._filler_turn + k) % len(options)]
             if choice(snap, laps, now):
