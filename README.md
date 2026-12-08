@@ -13,7 +13,7 @@ No Raspberry Pi, no extra screen, no cloud: one MacBook, one camera, one command
 > **iPhone** as the camera, with the **light gate**: on a 3-minute test it counted 20 of 21 passes with
 > the right names and no false counts. AprilTags work for slow passes; at full speed they blur, with the iPhone and with the Arducam
 > until its exposure can be set short (next step). 1:41 cars should work too but haven't been tried.
-> 253 automated tests.
+> Two commentators call each race and qualifying out loud. 296 automated tests.
 
 ---
 
