@@ -1,4 +1,5 @@
-"""Camera check tool: ``PYTHONPATH=src .venv/bin/python -m camera.check [device] [seconds]``.
+"""Camera check tool: ``PYTHONPATH=src .venv/bin/python -m camera.check [device] [seconds]``
+(on Windows: ``.venv\\Scripts\\python.exe -m camera.check`` with PYTHONPATH set to src).
 
 Opens the camera the way the app does and prints what it really delivers:
 resolution, video format, measured frame rate, detection time per frame and

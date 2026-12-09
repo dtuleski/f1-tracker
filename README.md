@@ -13,7 +13,7 @@ No Raspberry Pi, no extra screen, no cloud: one MacBook, one camera, one command
 > **iPhone** as the camera, with the **light gate**: on a 3-minute test it counted 20 of 21 passes with
 > the right names and no false counts. AprilTags work for slow passes; at full speed they blur, with the iPhone and with the Arducam
 > until its exposure can be set short (next step). 1:41 cars should work too but haven't been tried.
-> Two commentators call each race and qualifying out loud. 296 automated tests.
+> Two commentators call each race and qualifying out loud. 300 automated tests.
 
 ---
 
@@ -33,7 +33,7 @@ No Raspberry Pi, no extra screen, no cloud: one MacBook, one camera, one command
 - Sized to read from 2 to 4 m on a 13" MacBook screen.
 
 **Commentary**
-- Two commentators, a lead and an expert, call the race and qualifying out loud like an F1 broadcast: lights out, overtakes, fastest laps, gaps closing, the final lap, the flag, jump starts, pole changes and the clock. Built-in phrases and the Mac's own voices, so it's free and works offline. **C** or the button on the timing screen turns the voice off. For far less robotic voices, download English **(Premium)** voices (System Settings, Accessibility, Spoken Content, System Voice, Manage Voices) and pick them under **Home, Commentary voices**, where you also choose how much they talk (Quiet, Normal, Chatty).
+- Two commentators, a lead and an expert, call the race and qualifying out loud like an F1 broadcast: lights out, overtakes, fastest laps, gaps closing, the final lap, the flag, jump starts, pole changes and the clock. Built-in phrases and the Mac's own voices (the browser's voices on Windows and Linux), so it's free and works offline. **C** or the button on the timing screen turns the voice off. For far less robotic voices, download English **(Premium)** voices (System Settings, Accessibility, Spoken Content, System Voice, Manage Voices) and pick them under **Home, Commentary voices**, where you also choose how much they talk (Quiet, Normal, Chatty).
 
 **Lap counting**
 - **Camera, by AprilTag**: AprilTag 25h9 tags read in a strip around the start/finish line; each crossing is timed to the moment the tag was on the line (interpolated between frames).
@@ -61,8 +61,8 @@ No Raspberry Pi, no extra screen, no cloud: one MacBook, one camera, one command
 
 | Item | Notes |
 |---|---|
-| MacBook with Apple Silicon | Built on a MacBook Air M1. The timing screen is the MacBook's own display. |
-| Python 3.11 or newer | `python3 --version` |
+| A computer | Built on a MacBook Air M1. Also runs on Windows; Linux should work but hasn't been tried. The timing screen is the computer's own display. |
+| Python 3.11 or newer | `python3 --version` (Windows: `py --version`) |
 | A camera | **iPhone** (macOS Continuity Camera, iOS 16 or later) for color mode; it is what I race with now. Or an **Arducam OV9281** USB global shutter camera (100 fps, black-and-white, so tags only). Not needed for simulation. |
 | Overhead mount | A tripod with an arm or a small gantry, looking straight down at the line. |
 | Printed tags | For AprilTag mode: one card per car (printed by the app), flat on top of the car. |
@@ -79,8 +79,10 @@ cd f1-tracker
 ./run.sh
 ```
 
+On Windows, in PowerShell, start it with `.\run.ps1` instead.
+
 The first run creates a virtual environment in `.venv/` and installs the dependencies. The app then
-runs at `http://127.0.0.1:8000/` and opens your browser. Only your Mac can reach it. Press **Full
+runs at `http://127.0.0.1:8000/` and opens your browser. Only your own computer can reach it. Press **Full
 screen** on the Home screen, and `Ctrl+C` in the terminal to stop.
 
 > Keep the project out of iCloud-synced folders such as `~/Documents`. When the disk is nearly full,
@@ -182,9 +184,11 @@ The first time you plug it in:
 PYTHONPATH=src .venv/bin/python -m camera.check 1 10
 ```
 
+On Windows, in PowerShell: `$env:PYTHONPATH = "src"; .\.venv\Scripts\python.exe -m camera.check 1 10`
+
 `1` is the camera number and `10` the number of seconds. It prints the real resolution, video format,
-frame rate and detection time, and the tags it sees. Camera numbers follow the order macOS lists the
-cameras and can change when one is plugged in or reconnects, so check the image in Camera setup.
+frame rate and detection time, and the tags it sees. Camera numbers follow the order the computer lists
+the cameras and can change when one is plugged in or reconnects, so check the image in Camera setup.
 
 ### 3. Mount it
 The Arducam's lens sees about 70 degrees across, so for the camera to cover the track width:
@@ -271,9 +275,11 @@ The slow-motion video test uses the same choice, so you can compare both methods
 ## Tests
 
 ```bash
-./test.sh                          # all 294 tests, about 40 seconds
+./test.sh                          # all 300 tests, about 40 seconds
 HYPOTHESIS_PROFILE=dev ./test.sh   # property-based tests with random seeds and more examples
 ```
+
+On Windows, in PowerShell, run `.\test.ps1` instead.
 
 - **Example-based tests** check every acceptance criterion in the user stories: jump starts, lapped cars, the chequered flag, qualifying at time zero, corrections, recovery and more.
 - **Property-based tests** ([Hypothesis](https://hypothesis.readthedocs.io/)) generate hundreds of random races per test and check rules that must always hold: positions are always 1 to n, lap times add up to race time, a results file reads back exactly, a straight pass across the line counts exactly once, and so on.
@@ -293,7 +299,7 @@ src/app/static/      the web page: plain HTML, CSS and JavaScript, no build step
 src/camera/          capture, tag detection, color identification, line crossing, slow-motion video test, tag sheet, camera check tool
 tests/               tests for each part
 aidlc-docs/          requirements, user stories, design, plans and test instructions
-run.sh, test.sh      start the app, run the tests
+run.sh, test.sh      start the app, run the tests (run.ps1, test.ps1 on Windows)
 ```
 
 **Stack**: Python 3.11, [OpenCV](https://opencv.org/) (camera and AprilTag detection),
@@ -322,6 +328,7 @@ app, camera), each with its own design, code and tests. Everything is in [`aidlc
 - **Tags at full speed**: an iPhone's live feed is about 24 fps with a long exposure, and tags stop being read above about 0.3 m/s (0.8 m/s in 240 fps slow motion). The Arducam needs a short manual exposure (about 1/1000 s) and bright light; setting its exposure from macOS is the next step.
 - **Color mode**: two cars of the same color can't be told apart; two cars nose to tail can merge for a few frames; take the empty track and teach again when the light changes, because the iPhone sets its own exposure and color balance.
 - **1:41 cars** haven't been tried yet.
+- **Windows**: tested with a laptop webcam and a Logitech BRIO (1280x720 at 30 fps). Each system uses its own camera layer: AVFoundation on macOS, DirectShow on Windows, V4L2 on Linux. The iPhone as a camera (Continuity Camera) only works on a Mac, and the commentary speaks with the browser's voices on Windows and Linux. Linux hasn't been tried.
 - Known small bugs: after the camera drops out it doesn't always reconnect (restart the app); `Ctrl+C` doesn't always stop the app; starting it twice opens a second copy on the next port.
 
 **Out of scope for now**
@@ -331,7 +338,6 @@ app, camera), each with its own design, code and tests. Everything is in [`aidlc
 - F1 knockout qualifying (Q1, Q2, Q3).
 - A history screen and personal bests across races.
 - Sounds.
-- Windows and Linux (only macOS on Apple Silicon is tested).
 
 ---
 

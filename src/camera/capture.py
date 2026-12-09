@@ -2,12 +2,38 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Callable, Iterator, Optional, Protocol
 
 import cv2
 import numpy as np
 
 from .constants import DEFAULT_FPS, DEFAULT_HEIGHT, DEFAULT_WIDTH
+
+# Each system's own camera layer, tried in order. On Windows, DirectShow opens the
+# usual webcams; Media Foundation is the fallback (it hung on a laptop's built-in
+# webcam, so it is not first).
+BACKENDS = {
+    "darwin": ("CAP_AVFOUNDATION",),
+    "win32": ("CAP_DSHOW", "CAP_MSMF"),
+    "linux": ("CAP_V4L2",),
+}
+
+
+def camera_backends(platform: str = sys.platform) -> list[int]:
+    """OpenCV capture backends for this system, best first; any other system lets OpenCV choose."""
+    names = BACKENDS.get("linux" if platform.startswith("linux") else platform, ())
+    return [getattr(cv2, n) for n in names if hasattr(cv2, n)] or [cv2.CAP_ANY]
+
+
+def fourcc_text(value: float) -> str:
+    """The video format as four letters (MJPG, YUY2), or "" when the camera layer reports something else.
+
+    DirectShow reports part of its own format ID instead, which is not four letters.
+    """
+    code = int(value) & 0xFFFFFFFF
+    text = "".join(chr((code >> 8 * i) & 0xFF) for i in range(4)).strip("\x00 ")
+    return text if text.isascii() and text.replace(" ", "").isalnum() else ""
 
 
 class CameraError(Exception):
@@ -24,17 +50,30 @@ class FrameSource(Protocol):
 
 
 class OpenCVCamera:
-    """USB camera through macOS AVFoundation, asking for MJPG 1280x800 at 100 fps."""
+    """Camera through the system's own camera layer (see BACKENDS), asking for MJPG 1280x800 at 100 fps."""
 
-    def __init__(self, device_index: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT, fps: int = DEFAULT_FPS):
+    def __init__(
+        self,
+        device_index: int,
+        width: int = DEFAULT_WIDTH,
+        height: int = DEFAULT_HEIGHT,
+        fps: int = DEFAULT_FPS,
+        backends: Optional[list[int]] = None,
+    ):
         self.device_index = device_index
         self.width, self.height, self.fps = width, height, fps
+        self.backends = camera_backends() if backends is None else backends
         self._cap: Optional[cv2.VideoCapture] = None
 
     def open(self) -> dict:
-        cap = cv2.VideoCapture(self.device_index, cv2.CAP_AVFOUNDATION)
-        if not cap.isOpened():
+        cap = None
+        for backend in self.backends:
+            cap = cv2.VideoCapture(self.device_index, backend)
+            if cap.isOpened():
+                break
             cap.release()
+            cap = None
+        if cap is None:
             raise CameraError(f"No camera found at device {self.device_index}.")
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
@@ -42,12 +81,11 @@ class OpenCVCamera:
         cap.set(cv2.CAP_PROP_FPS, self.fps)
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self._cap = cap
-        fourcc = int(cap.get(cv2.CAP_PROP_FOURCC))
         return {
             "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
             "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
             "fps_reported": float(cap.get(cv2.CAP_PROP_FPS)),
-            "fourcc": "".join(chr((fourcc >> 8 * i) & 0xFF) for i in range(4)).strip("\x00"),
+            "fourcc": fourcc_text(cap.get(cv2.CAP_PROP_FOURCC)),
         }
 
     def read(self) -> tuple[bool, Optional[np.ndarray]]:
