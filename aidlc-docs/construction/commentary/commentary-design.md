@@ -36,6 +36,10 @@
 - **RC-20** Test voices speaks one line from each commentator.
 - **RC-21** Look for new voices re-reads the list after downloading voices in System Settings.
 
+## Browser voices (2026-12-09, user: the same voice choice on any system)
+- **RC-23** Where the server can't speak (no `say`: Windows, Linux), Home, Commentary voices lists the browser's English voices. Natural, Neural, Premium and Enhanced voices are marked with a star and listed first; online voices are labelled. The choice is kept in the browser; Best available keeps the automatic pick of RC-10. Seen on Windows: Edge lists 49 English voices, most of them Natural (online); Chrome lists 6 (Microsoft David, Mark, Zira and three Google online voices).
+- **RC-24** Test voices speaks one line from each commentator through the browser's queue (RC-11); Look for new voices re-reads the browser's list.
+
 ## How much they talk (2026-12-06, user: "comments are too often")
 - **RC-22** Home, Commentary voices, How much they talk: Quiet (only critical and high moments, no fillers, no expert follow-ups), Normal (default: an ordinary line needs 10 s since the last one, fillers after 25 s quiet, lap calls every 3 laps, expert follow-up 30% of the time), Chatty (the first version: fillers after 7 s, every lap, 50%). Expert follow-ups to a line just said are not held back. Takes effect at once. On a steady simulated race of 9 laps: Quiet 4 lines, Normal 9, Chatty 30.
 
@@ -45,7 +49,7 @@
 | Commentator, templates, spoken numbers | `src/app/commentary.py` |
 | One commentator per session, observe before each state push, last 8 lines in the session state | `src/app/session_service.py` |
 | Mac speech, voice list, choice and queue | `src/app/voice.py` |
-| Strip, voice button, C key, Home voices card, browser speech fallback | `src/app/static/` |
+| Strip, voice button, C key, Home voices card, browser speech and its voice choice | `src/app/static/` |
 
 ## Later
 An optional cloud model could reword the lines (the commentator would still decide what happened and

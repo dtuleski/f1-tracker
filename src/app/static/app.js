@@ -880,11 +880,28 @@ const MAX_WAIT_S = { 3: 12, 2: 7, 1: 4.5, 0: 3 };
 const NOVELTY_VOICES = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Fred|Good News|Hysterical|Jester|Junior|Kathy|Organ|Pipe Organ|Princess|Ralph|Superstar|Trinoids|Whisper|Wobble|Zarvox)\b/i;
 const LEAD_VOICES = ["Daniel", "Arthur", "Oliver", "Jamie", "Serena", "Kate"];
 const EXPERT_VOICES = ["Karen", "Moira", "Samantha", "Tessa", "Rishi", "Alex", "Fiona", "Lee", "Tom", "Allison", "Ava"];
+// Voices that sound far less robotic (Edge's Natural voices, the Mac's Premium and Enhanced ones).
+const BETTER_VOICES = /\b(Natural|Neural|Premium|Enhanced)\b/i;
+const TEST_LINES = {
+  lead: "Lights out and away we go! Norris leads into the first corner.",
+  expert: "That was a superb start. Verstappen will be looking for a way past.",
+};
 
+// The browser's English voices, one per name: the better ones first, joke voices last.
+function browserVoices() {
+  if (!window.speechSynthesis) return [];
+  const seen = new Set();
+  const rank = (v) => (BETTER_VOICES.test(v.name) ? 0 : 1) + (NOVELTY_VOICES.test(v.name) ? 2 : 0);
+  return speechSynthesis.getVoices()
+    .filter((v) => (v.lang || "").toLowerCase().startsWith("en") && !seen.has(v.name) && seen.add(v.name))
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+// A voice chosen on Home is kept in this browser; otherwise the best one is picked automatically.
 function pickVoices() {
   if (!window.speechSynthesis) return;
-  const english = speechSynthesis.getVoices()
-    .filter((v) => (v.lang || "").toLowerCase().startsWith("en") && !NOVELTY_VOICES.test(v.name));
+  const all = browserVoices();
+  const english = all.filter((v) => !NOVELTY_VOICES.test(v.name));
   const local = english.filter((v) => v.localService);
   const pool = local.length ? local : english;
   const byName = (names, not) => {
@@ -894,8 +911,9 @@ function pickVoices() {
     }
     return null;
   };
-  const lead = byName(LEAD_VOICES) || pool.find((v) => /en[-_]GB/i.test(v.lang)) || pool[0] || null;
-  const expert = byName(EXPERT_VOICES, lead) || pool.find((v) => v !== lead) || lead;
+  const saved = (key) => all.find((v) => v.name === localStorage.getItem(`f1-voice-${key}`)) || null;
+  const lead = saved("lead") || byName(LEAD_VOICES) || pool.find((v) => /en[-_]GB/i.test(v.lang)) || pool[0] || null;
+  const expert = saved("expert") || byName(EXPERT_VOICES, lead) || pool.find((v) => v !== lead) || lead;
   talk.voices = { lead, expert };
 }
 if (window.speechSynthesis) {
@@ -993,36 +1011,86 @@ async function loadVoices(refresh = false) {
   renderVoices();
 }
 
-function renderVoices() {
-  const d = voices.data;
-  const mac = d.engine === "mac";
-  $("commentary-level").value = d.level || "normal";
-  const premium = mac && d.voices.some((v) => v.quality > 0);
-  $("voice-hint").textContent = !mac
-    ? "This computer speaks through the browser's voices."
-    : premium
+// Mac: the server's voices, saved in settings.json. Any other computer: the browser's voices,
+// saved in this browser. Both appear the same way on Home.
+function voiceOptions(d) {
+  if (d.engine === "mac") {
+    return (d.voices || []).map((v) => ({ name: v.name, star: v.quality > 0, text: v.label }));
+  }
+  return browserVoices().map((v) => ({
+    name: v.name,
+    star: BETTER_VOICES.test(v.name),
+    text: v.localService || /online/i.test(v.name) ? v.name : `${v.name} (online)`,
+  }));
+}
+
+function voiceHint(mac, options) {
+  const star = options.some((o) => o.star);
+  if (mac) {
+    return star
       ? "Premium and Enhanced voices are marked with a star. The best ones are picked automatically."
       : "For far less robotic voices: System Settings, Accessibility, Spoken Content, System Voice, Manage Voices. Download an English (Premium) voice for each commentator, such as Jamie (UK) and Matilda (Australia), then press Look for new voices.";
-  for (const [id, key] of [["voice-lead", "lead"], ["voice-expert", "expert"]]) {
-    const select = $(id);
-    select.disabled = !mac;
-    const saved = (d.saved && d.saved[key]) || "";
-    const chosen = d[key];
+  }
+  if (!window.speechSynthesis) return "This browser can't speak. Open the app in Chrome or Edge to hear the commentary.";
+  if (!options.length) return "This browser has no English voices yet. Add one to the computer's speech settings, then restart the browser.";
+  return star
+    ? "These are this browser's voices. The ones marked with a star sound the most natural; online voices need the internet."
+    : "These are this browser's voices. Microsoft Edge has far less robotic ones, marked Natural (they need the internet). Voices added to the computer appear after restarting the browser.";
+}
+
+function renderVoices() {
+  const d = voices.data;
+  if (!d) return;
+  const mac = d.engine === "mac";
+  $("commentary-level").value = d.level || "normal";
+  const options = voiceOptions(d);
+  $("voice-hint").textContent = voiceHint(mac, options);
+  for (const key of ["lead", "expert"]) {
+    const select = $(`voice-${key}`);
+    const saved = (mac ? d.saved && d.saved[key] : localStorage.getItem(`f1-voice-${key}`)) || "";
+    const chosen = mac ? d[key] : talk.voices[key] && talk.voices[key].name;
+    select.disabled = !options.length;
     select.replaceChildren(
       el("option", { value: "", text: `Best available${chosen ? ` (${chosen})` : ""}` }),
-      ...(d.voices || []).map((v) => el("option", { value: v.name, text: `${v.quality ? "★ " : ""}${v.label}` })),
+      ...options.map((o) => el("option", { value: o.name, text: `${o.star ? "★ " : ""}${o.text}` })),
     );
-    select.value = saved;
+    select.value = options.some((o) => o.name === saved) ? saved : "";
   }
-  $("btn-voice-test").disabled = !mac;
-  $("btn-voice-refresh").disabled = !mac;
+  $("btn-voice-test").disabled = !mac && !options.length;
+  $("btn-voice-refresh").disabled = !mac && !window.speechSynthesis;
 }
 
 async function saveVoices() {
   const d = voices.data;
-  if (!d || d.engine !== "mac") return;
+  if (!d) return;
+  if (d.engine !== "mac") {
+    for (const key of ["lead", "expert"]) {
+      const name = $(`voice-${key}`).value;
+      if (name) localStorage.setItem(`f1-voice-${key}`, name);
+      else localStorage.removeItem(`f1-voice-${key}`);
+    }
+    pickVoices();
+    renderVoices();
+    return;
+  }
   const data = await act("PUT", "/api/voice", { on: d.on, lead: $("voice-lead").value || null, expert: $("voice-expert").value || null });
   if (data) { voices.data = data; renderVoices(); }
+}
+
+// RC-20 in the browser: one line from each commentator, through the same queue as the commentary.
+function testBrowserVoices() {
+  const at = performance.now();
+  talk.queue.push(
+    { id: -1, speaker: "lead", text: TEST_LINES.lead, priority: 3, at },
+    { id: -2, speaker: "expert", text: TEST_LINES.expert, priority: 3, at },
+  );
+  speakNext();
+}
+
+if (window.speechSynthesis) {
+  speechSynthesis.addEventListener("voiceschanged", () => {
+    if (voices.data && voices.data.engine !== "mac") renderVoices();
+  });
 }
 
 $("commentary-level").addEventListener("change", async () => {
@@ -1031,5 +1099,12 @@ $("commentary-level").addEventListener("change", async () => {
 });
 $("voice-lead").addEventListener("change", saveVoices);
 $("voice-expert").addEventListener("change", saveVoices);
-$("btn-voice-test").addEventListener("click", () => act("POST", "/api/voice/test"));
-$("btn-voice-refresh").addEventListener("click", async () => { await loadVoices(true); toast("Voice list updated."); });
+$("btn-voice-test").addEventListener("click", () => {
+  if (voices.data && voices.data.engine === "mac") act("POST", "/api/voice/test");
+  else testBrowserVoices();
+});
+$("btn-voice-refresh").addEventListener("click", async () => {
+  pickVoices();
+  await loadVoices(true);
+  toast("Voice list updated.");
+});
